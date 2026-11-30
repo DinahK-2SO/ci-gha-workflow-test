@@ -338,7 +338,6 @@ function Set-ComparisonCaseProfile([string]$Package,$Selection,[switch]$SkipInte
     $profile.opencv=$Selection.opencv
     $profile.ci_baseline=$Selection.ci
     $profile.PSObject.Properties.Remove('ci_dev')
-    $profile.profile_id='configured-source-case'
     $profile.comparison_axis='independent_sources'
     $profile.conditions=@('baseline')
     Write-ComparisonJson $profile (Join-Path $Package 'profile.json')

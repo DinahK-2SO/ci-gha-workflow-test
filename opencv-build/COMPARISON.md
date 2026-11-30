@@ -316,8 +316,13 @@ matching-architecture C++ tools/SDK must already be installed. No system install
 bootstrap downloads/extracts private portable inputs only.
 There is no dependency on the author's checkout or old study directories.
 Git access to the configured repository is needed for source verification and
-retrieval. Source `profile.json` is a workload/tool template; its source slots
+retrieval. The selected source profile (default `profile.json`) is a workload/tool template; its source slots
 are replaced by each array entry before its package is frozen.
+`-ProfilePath` and the profile's `comparison_file` are JSON paths inside the
+source folder. The bootstrap copies the chosen case list as `comparison.json`
+and materializes the chosen workload as `payload\profile.json` with the native
+architecture and generator. An assembled folder uses that frozen profile;
+select a different profile by invoking the source folder again.
 `-SourceTransport https` (default) or `-SourceTransport ssh` selects transport; no automatic
 authentication fallback, credential setup or global Git configuration occurs.
 The original immutable offline packages remain unchanged.
@@ -362,10 +367,14 @@ security settings, publish branch or unrelated process is modified.
 
 The selected CI action must expose the supported `configure-and-build`
 build step. OpenCV must support the pinned toolchain/configuration, Python
-bindings and the ten selected C++ checks: four matrix checks, five threshold
-checks and `Calib3d_SolvePnP.accuracy`. The pose check runs in the geometry
-test executable on OpenCV 5.x and the calib3d executable on 4.x. Incompatible historical versions
-fail explicitly; changing the commit does not silently skip missing tests.
+bindings and all of the profile's `smoke_cases`. Each group specifies an
+ordered `projects` array of `opencv_test_*` names and a non-empty `tests`
+array of exact `suite.case` names (no filter expressions). Freeze selects
+the first project present in the configured workload and records its `.exe`
+and tests in each case's protocol. For example, pose checks run in geometry
+on 5.x and calib3d on 4.x. A missing project fails preparation. Missing,
+skipped or failing tests fail correctness validation. Previously frozen runs
+retain their original lists and counts.
 
 Optional maintainer diagnostics:
 
@@ -399,7 +408,8 @@ From inside this build-test folder, use a verified existing self-contained packa
 ```
 
 Assembly copies dependencies from the verified seed and updates local harness
-scripts; it does not change the seed or any product checkout. Copy the complete
+scripts; a legacy seed without `smoke_cases` gets the current default source
+test list in the new payload. It does not change the seed or any product checkout. Copy the complete
 new folder to another qualified local machine. Edit only `comparison.json`;
 payload and launcher hashes are checked on each invocation. Keep private raw
 logs and binaries local; review evidence before publishing it.

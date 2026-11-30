@@ -41,9 +41,22 @@ function Get-ComparisonDependencyLock($Lock,[string]$Architecture) {
     }
 }
 
-function Assert-ComparisonSourceTree([string]$SourceRoot,[switch]$SkipIntegrityChecks) {
+function Resolve-ComparisonSourceJson([string]$SourceRoot,[string]$RelativePath) {
+    if ([string]::IsNullOrWhiteSpace($RelativePath) -or [IO.Path]::IsPathRooted($RelativePath) -or $RelativePath.Contains(':') -or
+        [IO.Path]::GetExtension($RelativePath) -ine '.json') { throw "Expected a package-relative JSON file: '$RelativePath'." }
+    $root=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($SourceRoot))
+    $path=[IO.Path]::GetFullPath($RelativePath,$root)
+    if (-not $path.StartsWith(($root.TrimEnd('\')+'\'),[StringComparison]::OrdinalIgnoreCase)) { throw "JSON file is outside the package: '$RelativePath'." }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing package JSON file: $path" }
+    for ($item=Get-Item -LiteralPath $path; $item.FullName -ine $root; $item=Get-Item -LiteralPath (Split-Path $item.FullName)) {
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Reparse points are not supported in package JSON paths: $path" }
+    }
+    return $path
+}
+
+function Assert-ComparisonSourceTree([string]$SourceRoot,[switch]$SkipIntegrityChecks,[string]$ProfilePath='profile.json') {
     $files=@('Run-Comparison.ps1','ComparisonSupport.psm1','HandoffSupport.psm1',
-        'Start-Study.ps1','profile.json','COMPARISON.md','bootstrap-lock.json','expected-workload.json',
+        'Start-Study.ps1','COMPARISON.md','bootstrap-lock.json','expected-workload.json',
         'expected-workload-x64.json','source-manifest.json','scripts\Get-HostSnapshot.ps1') +
         @(Get-ComparisonSourceFiles | ForEach-Object {"scripts\msbuild\$_"})
     foreach ($file in $files) {
@@ -73,12 +86,15 @@ function Assert-ComparisonSourceTree([string]$SourceRoot,[switch]$SkipIntegrityC
             }
         }
     }
-    $profile=Get-Content -LiteralPath (Join-Path $SourceRoot 'profile.json') -Raw | ConvertFrom-Json
+    $profile=Get-Content -LiteralPath (Resolve-ComparisonSourceJson $SourceRoot $ProfilePath) -Raw | ConvertFrom-Json
     Assert-HandoffProfile $profile
+    if (-not $profile.PSObject.Properties['comparison_file'] -or $profile.comparison_file -isnot [string] -or
+        [string]::IsNullOrWhiteSpace($profile.comparison_file)) { throw 'The source profile must name its default comparison_file.' }
     foreach ($name in @('expected-workload.json','expected-workload-x64.json')) {
         $expected=Get-Content -LiteralPath (Join-Path $SourceRoot $name) -Raw | ConvertFrom-Json
         if ($expected.source_commit -cne $profile.opencv.commit) { throw 'Bootstrap workload/source identities differ.' }
     }
+    return $profile
 }
 
 function Get-ComparisonWheelSpec($Entry) {
@@ -200,17 +216,16 @@ function Expand-ComparisonDependency([string]$Archive,[string]$Destination) {
 }
 
 function New-ComparisonBootstrap([string]$SourceRoot,[string]$ConfigPath,[string]$WorkParent,
-        [string]$CacheRoot,[string]$SourceTransport='https',[switch]$SkipIntegrityChecks) {
-    Assert-ComparisonSourceTree $SourceRoot -SkipIntegrityChecks:$SkipIntegrityChecks
+        [string]$CacheRoot,[string]$SourceTransport='https',[switch]$SkipIntegrityChecks,[string]$ProfilePath='profile.json') {
+    $profile=Assert-ComparisonSourceTree $SourceRoot -ProfilePath $ProfilePath -SkipIntegrityChecks:$SkipIntegrityChecks
+    if (-not $ConfigPath) { $ConfigPath=Resolve-ComparisonSourceJson $SourceRoot $profile.comparison_file }
     $config=Read-ComparisonConfig $ConfigPath $WorkParent $CacheRoot $SourceTransport
-    $parent=Assert-LocalStudyPath $WorkParent $SourceRoot
+    $parent=Resolve-ComparisonWorkParent $config $SourceRoot
     $null=Resolve-ComparisonCacheRoot $config $SourceRoot
     $tools=Find-HandoffToolchain
     $platform=Get-NativeBuildPlatform $tools.architecture
-    $profile=Get-Content -LiteralPath (Join-Path $SourceRoot 'profile.json') -Raw | ConvertFrom-Json
     $profile.architecture=$platform.architecture
     $profile.generator=$platform.generator
-    $profile.profile_id="opencv5x-windows-$($platform.architecture.ToLowerInvariant())-functional"
     if ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($parent)).AvailableFreeSpace -lt $profile.minimum_free_disk_gib*1GB) {
         throw 'Insufficient disk headroom for clean-checkout bootstrap.'
     }
@@ -222,13 +237,15 @@ function New-ComparisonBootstrap([string]$SourceRoot,[string]$ConfigPath,[string
         started_at=(Get-Date).ToString('o');status='preparing';root=$root
         architecture=$platform.architecture;installed_tools=$tools
         skip_integrity_checks=[bool]$SkipIntegrityChecks
-        source_root=$SourceRoot;config_sha256=$null;payload_manifest_sha256=$null;cache_root=$null
+        source_root=$SourceRoot;source_profile=$ProfilePath;source_profile_id=$profile.profile_id
+        config_sha256=$null;payload_manifest_sha256=$null;cache_root=$null
         downloads=@();current_operation='copy_sources';workloads_executed=$false;system_installation_changed=$false
     }
     $oldPrompt=$env:GIT_TERMINAL_PROMPT
     try {
         New-Item -ItemType Directory -Path $root | Out-Null
         Write-Host "Clean-checkout bootstrap: $root"
+        Write-Host "Source profile: $ProfilePath; cases: $($config.cases.label -join ', ')."
         Write-Host "Skip input integrity checks: $([bool]$SkipIntegrityChecks). New downloads are still verified before caching."
         $folder=Join-Path $root 'comparison'
         $payload=Join-Path $folder 'payload'
@@ -331,7 +348,8 @@ function New-ComparisonBootstrap([string]$SourceRoot,[string]$ConfigPath,[string
             schema_version=1;package_kind='local-functional-handoff';created_at=(Get-Date).ToString('o')
             profile_id=$profile.profile_id;comparison_axis=$profile.comparison_axis
             architecture=$platform.architecture
-            review_commit=$profile.ci_dev.commit;opencv_commit=$profile.opencv.commit
+            review_commit=$(if ($profile.comparison_axis -ceq 'independent_sources') {$profile.ci_baseline.commit} else {$profile.ci_dev.commit})
+            opencv_commit=$profile.opencv.commit
             lab_permission_granted=$false;lab_platform_integration_validated=$false;performance_eligible=$false
             files=@(Get-PackageInventory $payload)
         } (Join-Path $payload 'package-manifest.json')
@@ -364,4 +382,4 @@ function New-ComparisonBootstrap([string]$SourceRoot,[string]$ConfigPath,[string
     return $folder
 }
 
-Export-ModuleMember -Function Assert-ComparisonSourceTree,New-ComparisonBootstrap,Get-ComparisonDependencyLock
+Export-ModuleMember -Function Assert-ComparisonSourceTree,New-ComparisonBootstrap,Get-ComparisonDependencyLock,Resolve-ComparisonSourceJson

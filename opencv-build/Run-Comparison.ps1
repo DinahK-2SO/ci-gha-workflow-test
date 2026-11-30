@@ -1,14 +1,15 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
-    [string]$ConfigPath=(Join-Path $PSScriptRoot 'comparison.json'),
+    [string]$ConfigPath,
     [string]$WorkParent,
     [string]$CacheRoot,
     [ValidateSet('https','ssh')][string]$SourceTransport='https',
     [switch]$Check,
     [switch]$PrepareOnly,
     [switch]$RepoIntegrityChecks,
-    [Parameter(DontShow)][switch]$NestedInvocation
+    [Parameter(DontShow)][switch]$NestedInvocation,
+    [ValidateNotNullOrEmpty()][string]$ProfilePath='profile.json'
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -18,9 +19,9 @@ if (-not $NestedInvocation) {
 }
 try {
 if ('OpenCvBoundedProcess' -as [type]) {
-    $childArguments=@('-NoLogo','-NoProfile','-NonInteractive','-File',$PSCommandPath,'-ConfigPath',$ConfigPath,
-        '-NestedInvocation')
-    foreach ($name in @('WorkParent','CacheRoot','SourceTransport')) {
+    $childArguments=@('-NoLogo','-NoProfile','-NonInteractive','-File',$PSCommandPath,'-NestedInvocation')
+    if ($PSBoundParameters.ContainsKey('ProfilePath')) { $childArguments+=@('-ProfilePath',$ProfilePath) }
+    foreach ($name in @('ConfigPath','WorkParent','CacheRoot','SourceTransport')) {
         $value=Get-Variable -Name $name -ValueOnly
         if ($value) { $childArguments+=@("-$name",$value) }
     }
@@ -40,24 +41,29 @@ if (-not (Test-Path -LiteralPath $payload)) {
         }
         Import-Module (Join-Path $PSScriptRoot $name) -Force
     }
-    Assert-ComparisonSourceTree $PSScriptRoot -SkipIntegrityChecks:$SkipIntegrityChecks
-    $config=Read-ComparisonConfig $ConfigPath $WorkParent $CacheRoot $SourceTransport
-    $parent=Resolve-ComparisonWorkParent $config $PSScriptRoot
-    $tools=Find-HandoffToolchain
     if ($Check) {
+        $profile=Assert-ComparisonSourceTree $PSScriptRoot -ProfilePath $ProfilePath -SkipIntegrityChecks:$SkipIntegrityChecks
+        if (-not $ConfigPath) { $ConfigPath=Resolve-ComparisonSourceJson $PSScriptRoot $profile.comparison_file }
+        $config=Read-ComparisonConfig $ConfigPath $WorkParent $CacheRoot $SourceTransport
+        $null=Resolve-ComparisonWorkParent $config $PSScriptRoot
+        $tools=Find-HandoffToolchain
         $cacheRoot=Resolve-ComparisonCacheRoot $config $PSScriptRoot
+        Write-Output "Profile: $ProfilePath; cases: $($config.cases.label -join ', '); selected C++ checks per case: $(@($profile.smoke_cases | ForEach-Object { $_.tests }).Count)."
         Write-Output "Validated source inputs/config/toolchain only for native $($tools.architecture) (PowerShell process: $($tools.process_architecture); skip_integrity_checks=$([bool]$SkipIntegrityChecks)). Payload is absent; normal invocation will reuse cached dependencies, download missing archives and retrieve exact sources. Cache: $cacheRoot. Cache contents/network access are not checked; no downloads or builds started."
         return
     }
-    $folder=New-ComparisonBootstrap $PSScriptRoot $ConfigPath $parent $CacheRoot $SourceTransport `
-        -SkipIntegrityChecks:$SkipIntegrityChecks
-    $arguments=@('-WorkParent',$parent,'-SourceTransport',$SourceTransport,'-NestedInvocation',
+    $folder=New-ComparisonBootstrap $PSScriptRoot $ConfigPath $WorkParent $CacheRoot $SourceTransport `
+        -ProfilePath $ProfilePath -SkipIntegrityChecks:$SkipIntegrityChecks
+    $arguments=@('-SourceTransport',$SourceTransport,'-NestedInvocation',
         "-RepoIntegrityChecks:$([bool]$RepoIntegrityChecks)")
+    if ($WorkParent) { $arguments+=@('-WorkParent',$WorkParent) }
     if ($CacheRoot) { $arguments+=@('-CacheRoot',$CacheRoot) }
     if ($PrepareOnly) { $arguments+='-PrepareOnly' }
     Invoke-ComparisonScript (Join-Path $folder 'Run-Comparison.ps1') $arguments
     return
 }
+if ($PSBoundParameters.ContainsKey('ProfilePath')) { throw 'This assembled folder already contains a frozen payload/profile.json. Select -ProfilePath from the source opencv-build folder.' }
+if (-not $ConfigPath) { $ConfigPath=Join-Path $PSScriptRoot 'comparison.json' }
 foreach ($name in @('HandoffSupport.psm1','package-manifest.json','comparison-launchers.json')) {
     if (-not (Test-Path -LiteralPath (Join-Path $payload $name) -PathType Leaf)) {
         throw "Incomplete runtime payload: $name. Preserve this failed folder; use a clean checkout or a complete assembled folder. Automatic replacement is disabled."
@@ -89,7 +95,7 @@ $lock=[IO.File]::Open((Join-Path $parent 'comparison.lock'),
     [IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
 $record=[ordered]@{
     started_at=(Get-Date).ToString('o'); status='preparing'; work_root=$root
-    architecture=$profile.architecture;installed_tools=$tools
+    architecture=$profile.architecture;installed_tools=$tools;profile_id=$profile.profile_id
     config_sha256=$null
     seed_manifest_sha256=(Get-FileHash -LiteralPath (Join-Path $payload 'package-manifest.json')).Hash
     build_budget_seconds=1800*$config.cases.Count; consumed_outer_build_seconds=0

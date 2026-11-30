@@ -9,7 +9,7 @@ $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 Import-Module (Join-Path $PSScriptRoot 'HandoffSupport.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'BootstrapSupport.psm1') -Force
-Assert-ComparisonSourceTree $PSScriptRoot
+$sourceProfile=Assert-ComparisonSourceTree $PSScriptRoot
 $seed=Assert-HandoffPackage $SeedPackage
 $destinationPath=Assert-LocalStudyPath $Destination $PSScriptRoot
 $null=Assert-LocalStudyPath $destinationPath $SeedPackage
@@ -34,6 +34,16 @@ try {
     $payload=Join-Path $destinationPath 'payload'
     Copy-Item -LiteralPath $SeedPackage -Destination $payload -Recurse
     $null=Assert-HandoffPackage $payload
+    $profilePath=Join-Path $payload 'profile.json'
+    if (Test-Path -LiteralPath $profilePath) {
+        $profile=Get-Content -LiteralPath $profilePath -Raw | ConvertFrom-Json
+        if (-not $profile.PSObject.Properties['smoke_cases']) {
+            Write-Host 'Assembling legacy seed with the C++ checks from the current source profile.'
+            $profile | Add-Member -NotePropertyName smoke_cases -NotePropertyValue $sourceProfile.smoke_cases
+            $profile | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $profilePath -Encoding utf8
+        }
+        Assert-HandoffProfile $profile
+    }
     foreach ($name in @('Start-Study.ps1','HandoffSupport.psm1')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $payload $name)
     }

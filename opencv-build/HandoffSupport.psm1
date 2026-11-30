@@ -67,7 +67,40 @@ function Assert-HandoffPackage([string]$Root,[switch]$SkipIntegrityChecks) {
     return $manifest
 }
 
+function Resolve-HandoffSmokeCases($Profile, [string[]]$AvailableProjects) {
+    if (-not $Profile.PSObject.Properties['smoke_cases'] -or $Profile.smoke_cases -isnot [array] -or !$Profile.smoke_cases.Count) {
+        throw 'The profile must define a non-empty smoke_cases array.'
+    }
+    $projects=@{}
+    $names=@{}
+    foreach ($group in $Profile.smoke_cases) {
+        if ($group -isnot [pscustomobject] -or -not $group.PSObject.Properties['projects'] -or
+            -not $group.PSObject.Properties['tests'] -or $group.projects -isnot [array] -or !$group.projects.Count -or
+            $group.tests -isnot [array] -or !$group.tests.Count) {
+            throw 'Each smoke_cases group needs non-empty projects and tests arrays.'
+        }
+        foreach ($project in $group.projects) {
+            if ($project -isnot [string] -or $project -cnotmatch '\Aopencv_test_[A-Za-z0-9_]+\z' -or $projects.ContainsKey($project)) {
+                throw "Invalid or duplicate smoke test project: '$project'."
+            }
+            $projects[$project]=$true
+        }
+        foreach ($name in $group.tests) {
+            if ($name -isnot [string] -or $name -cnotmatch '\A[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*\.[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*\z' -or $names.ContainsKey($name)) {
+                throw "Expected a unique, exact GoogleTest case name: '$name'."
+            }
+            $names[$name]=$true
+        }
+        if ($PSBoundParameters.ContainsKey('AvailableProjects')) {
+            $chosen=$group.projects | Where-Object { $AvailableProjects -ccontains $_ } | Select-Object -First 1
+            if (-not $chosen) { throw "No configured test project matches: $($group.projects -join ', ')." }
+            [ordered]@{binary="$chosen.exe"; tests=$group.tests}
+        }
+    }
+}
+
 function Assert-HandoffProfile($Profile, $Manifest = $null) {
+    Resolve-HandoffSmokeCases $Profile
     $platform=Get-NativeBuildPlatform $Profile.architecture
     $memory=$Profile.minimum_free_memory_gib
     if (($memory -isnot [int] -and $memory -isnot [long]) -or $memory -lt 1 -or $memory -gt [int]::MaxValue) {
@@ -154,4 +187,4 @@ function Find-HandoffToolchain([string]$Architecture = (Get-NativeBuildPlatform)
     return $tools
 }
 
-Export-ModuleMember -Function Assert-LocalStudyPath,Get-PackageInventory,Assert-HandoffPackage,Assert-HandoffProfile,Find-HandoffToolchain,Get-NativeBuildPlatform
+Export-ModuleMember -Function Assert-LocalStudyPath,Get-PackageInventory,Assert-HandoffPackage,Assert-HandoffProfile,Resolve-HandoffSmokeCases,Find-HandoffToolchain,Get-NativeBuildPlatform

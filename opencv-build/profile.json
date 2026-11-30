@@ -1,6 +1,27 @@
 {
   "schema_version": 2,
-  "profile_id": "opencv5x-windows-arm64-functional-a83c7a6",
+  "profile_id": "opencv5x-windows-functional",
+  "comparison_file": "comparison.json",
+  "smoke_cases": [
+    {
+      "projects": ["opencv_test_core"],
+      "tests": ["Core_Mat.reshape_ndims_4", "Core_Mat.reinterpret_Mat_8UC3_8SC3", "Core_Mat.copyToConvertTo_Empty", "Core_Mat.zeros"]
+    },
+    {
+      "projects": ["opencv_test_geometry", "opencv_test_calib3d"],
+      "tests": ["Calib3d_SolvePnP.accuracy", "Calib3d_SolvePnP.generic"]
+    },
+    {
+      "projects": ["opencv_test_imgproc"],
+      "tests": [
+        "Imgproc_Threshold.threshold_dryrun",
+        "Imgproc_Threshold.regression_THRESH_TOZERO_IPP_16085",
+        "Imgproc_Threshold.regression_THRESH_TOZERO_IPP_21258",
+        "Imgproc_Threshold.regression_THRESH_TOZERO_IPP_21258_Min",
+        "Imgproc_Threshold.regression_THRESH_TOZERO_IPP_21258_Max"
+      ]
+    }
+  ],
   "comparison_axis": "baseline_vs_fixed_commit",
   "architecture": "ARM64",
   "generator": "Visual Studio 17 2022",

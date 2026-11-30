@@ -34,12 +34,33 @@ Add/remove objects as needed (1-8 tests, in list order). `label` is optional;
 if provided, keep it unique. Each test builds its selected OpenCV commit using
 its selected CI action. Branches record provenance; commits select the code.
 
-`profile.json` controls the workload for every case. It disables CMake's
+Select a workload with `-ProfilePath`, relative to the **`opencv-build` folder**
+even when you launch the script from another directory. Each source profile
+names its case list in `comparison_file` (also package-relative). An explicit
+`-ConfigPath` overrides only the case list.
+
+| Source profile | Default comparison | C++ checks per build |
+|---|---|---:|
+| `profile.json` (default) | Same OpenCV source, baseline vs. PR CI action | 11 |
+| [`profile-ippe.json`](profile-ippe.json) | [DinahK-2SO/opencv#1](https://github.com/DinahK-2SO/opencv/pull/1): `c261e6e` vs. `2b3bcd5`, both built with CI `26e5e97` | 13 |
+
+```powershell
+.\Run-Comparison.ps1 -ProfilePath .\profile-ippe.json -WorkParent C:\ocv -RepoIntegrityChecks
+```
+
+In the profile, edit `smoke_cases` to select exact GoogleTest names. Each
+group lists its `projects` in preference order (geometry on 5.x, calib3d on
+4.x) and the `tests` to run in that executable. Both cases must run every
+selected check. The default adds `Calib3d_SolvePnP.generic` to the original
+ten checks; the IPPE profile also includes `Calib3d_SolvePnP.accuracy_planar`
+and `Calib3d_SolvePnP.accuracy_planar_tag`. These checks run after build timing.
+
+The selected profile controls the workload for every case. It disables CMake's
 optional Java and JNI discovery in the test's fresh build trees so that a
 host JDK does not add Java wrappers to the reference build. No JDK, `JAVA_HOME`
 or system setting is changed; keep the reference workload checks enabled.
 `minimum_free_memory_gib` (16 GiB in this profile) sets the free-RAM gate
-for preparation and for each native build. Set it only in `profile.json` for an approved
+for preparation and for each native build. Set it in the chosen source profile for an approved
 functional run with a different budget. It is a start threshold, not a memory
 cap. Keep both cases on the same profile; do not edit an old run's protocol.
 

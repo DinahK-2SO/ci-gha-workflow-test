@@ -14,7 +14,8 @@ param(
     [switch]$IndependentCase,
     [string]$BuildContract,
     [ValidateRange(1,2147483647)][int]$SharedCompilerJobs = 8,
-    [ValidateRange(1,2147483647)][int]$MinimumFreeMemoryGiB = 24
+    [ValidateRange(1,2147483647)][int]$MinimumFreeMemoryGiB = 24,
+    [string]$ProfilePath = (Join-Path $PSScriptRoot '..\..\profile.json')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -78,12 +79,12 @@ if ($Action -eq 'Freeze') {
             $files += [ordered]@{path=$file.FullName; sha256=(Get-FileHash -LiteralPath $file.FullName).Hash}
         }
     }
-    $poseProject = if ($configuration.workload_check.projects -ccontains 'opencv_test_geometry') {
-        'opencv_test_geometry'
-    } elseif ($configuration.workload_check.projects -ccontains 'opencv_test_calib3d') {
-        'opencv_test_calib3d'
-    } else {
-        throw 'Calib3d_SolvePnP.accuracy requires the geometry or calib3d test project.'
+    $handoff = Join-Path $PSScriptRoot '..\..\HandoffSupport.psm1'
+    Import-Module $handoff
+    $profile = Get-Content -LiteralPath $ProfilePath -Raw | ConvertFrom-Json
+    $smokeCases = @(Resolve-HandoffSmokeCases $profile -AvailableProjects $configuration.workload_check.projects)
+    foreach ($path in @($handoff,$ProfilePath)) {
+        $files += [ordered]@{path=(Get-Item -LiteralPath $path).FullName; sha256=(Get-FileHash -LiteralPath $path).Hash}
     }
     New-Item -ItemType Directory -Path (Split-Path $ProtocolPath) -Force | Out-Null
     [ordered]@{
@@ -113,7 +114,7 @@ if ($Action -eq 'Freeze') {
         formal_measurement_cpu_limit_percent=10
         metric='Diagnostic wall seconds around the real native CMake build; not a performance sample or benefit claim.'
         cache_policy='Frozen case-specific configured tree; MSBuild clean before the build. No OS cache flush or system-setting changes.'
-        acceptance='Successful full build, unchanged source/cache/dependencies, native artifacts/version, ten selected non-skipped C++ checks and raw binding DLL load. Not full CI or native NumPy/Python module qualification.'
+        acceptance='Successful full build, unchanged source/cache/dependencies, native artifacts/version, all profile-selected C++ checks passing without skips and raw binding DLL load.'
         cmake=$tools[0]
         measurement_python=$tools[1]
         preparer_python=$preparerPython
@@ -122,24 +123,7 @@ if ($Action -eq 'Freeze') {
             [ordered]@{path=$_; file_version=(Get-Item -LiteralPath $_).VersionInfo.FileVersion}
         })
         frozen_files=$files
-        smoke_cases=@(
-            [ordered]@{
-                binary='opencv_test_core.exe'
-                tests=@('Core_Mat.reshape_ndims_4','Core_Mat.reinterpret_Mat_8UC3_8SC3',
-                    'Core_Mat.copyToConvertTo_Empty','Core_Mat.zeros')
-            },
-            [ordered]@{
-                binary="$poseProject.exe"
-                tests=@('Calib3d_SolvePnP.accuracy')
-            },
-            [ordered]@{
-                binary='opencv_test_imgproc.exe'
-                tests=@('Imgproc_Threshold.threshold_dryrun','Imgproc_Threshold.regression_THRESH_TOZERO_IPP_16085',
-                    'Imgproc_Threshold.regression_THRESH_TOZERO_IPP_21258',
-                    'Imgproc_Threshold.regression_THRESH_TOZERO_IPP_21258_Min',
-                    'Imgproc_Threshold.regression_THRESH_TOZERO_IPP_21258_Max')
-            }
-        )
+        smoke_cases=$smokeCases
     } | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath $ProtocolPath -Encoding utf8
     Write-Output 'Frozen functional build protocol; timings are diagnostic only. No build started.'
     return

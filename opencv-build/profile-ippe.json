@@ -1,0 +1,78 @@
+{
+  "schema_version": 2,
+  "profile_id": "opencv5x-windows-ippe-cached-rows",
+  "comparison_file": "comparison-ippe.json",
+  "smoke_cases": [
+    {
+      "projects": ["opencv_test_core"],
+      "tests": ["Core_Mat.reshape_ndims_4", "Core_Mat.reinterpret_Mat_8UC3_8SC3", "Core_Mat.copyToConvertTo_Empty", "Core_Mat.zeros"]
+    },
+    {
+      "projects": ["opencv_test_geometry", "opencv_test_calib3d"],
+      "tests": [
+        "Calib3d_SolvePnP.accuracy",
+        "Calib3d_SolvePnP.generic",
+        "Calib3d_SolvePnP.accuracy_planar",
+        "Calib3d_SolvePnP.accuracy_planar_tag"
+      ]
+    },
+    {
+      "projects": ["opencv_test_imgproc"],
+      "tests": [
+        "Imgproc_Threshold.threshold_dryrun",
+        "Imgproc_Threshold.regression_THRESH_TOZERO_IPP_16085",
+        "Imgproc_Threshold.regression_THRESH_TOZERO_IPP_21258",
+        "Imgproc_Threshold.regression_THRESH_TOZERO_IPP_21258_Min",
+        "Imgproc_Threshold.regression_THRESH_TOZERO_IPP_21258_Max"
+      ]
+    }
+  ],
+  "comparison_axis": "independent_sources",
+  "architecture": "ARM64",
+  "generator": "Visual Studio 17 2022",
+  "build_directory": "build-portable",
+  "opencv": {
+    "repository": "DinahK-2SO/opencv",
+    "branch_name": "5.x",
+    "commit": "c261e6e4b4e4bf3c1bf4e7da23193943400579ca",
+    "bundle": "sources/opencv.bundle",
+    "bundle_ref": "refs/heads/5.x"
+  },
+  "ci_baseline": {
+    "repository": "opencv/ci-gha-workflow",
+    "branch_name": "main",
+    "commit": "26e5e9767c2278b18eec51763a1a85de7a44cfc3",
+    "bundle": "sources/ci.bundle",
+    "bundle_ref": "refs/heads/main"
+  },
+  "configure_options": [
+    "-DCL_Z_OPTION=/Z7",
+    "-DBUILD_EXAMPLES=ON",
+    "-DOPENCV_ENABLE_NONFREE=ON",
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DWITH_OPENCL=OFF",
+    "-DCMAKE_DISABLE_FIND_PACKAGE_Java=TRUE",
+    "-DCMAKE_DISABLE_FIND_PACKAGE_JNI=TRUE"
+  ],
+  "python_version": "3.13.14",
+  "numpy_header_version": "2.4.2",
+  "yaml_version": "6.0.3",
+  "cmake_version": "4.1.1",
+  "project_jobs": 8,
+  "compiler_budget_policy": "available_logical_processors",
+  "build_timeout_seconds": 1800,
+  "configure_timeout_seconds": 900,
+  "minimum_free_memory_gib": 16,
+  "minimum_free_disk_gib": 30,
+  "conditions": ["baseline"],
+  "role": "functional_qualification",
+  "performance_eligible": false,
+  "timing_use": "diagnostic_only",
+  "required_installed_tools": [
+    "PowerShell 7 or later",
+    "Git for Windows with Git Bash",
+    "Visual Studio 2019 on x64 or Visual Studio 2022 on ARM64, with matching native C++ tools and a compatible Windows SDK"
+  ],
+  "platform_integration": "DUT-local entry point; no Powerlab allocation or HOBL profile/RPC lifecycle is performed.",
+  "native_numpy_runtime_included": false
+}

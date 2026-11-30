@@ -1,0 +1,20 @@
+[
+  {
+    "label": "baseline",
+    "opencv-repo": "DinahK-2SO/opencv",
+    "opencv-branch": "5.x",
+    "opencv-commit": "c261e6e4b4e4bf3c1bf4e7da23193943400579ca",
+    "ci-gha-repo": "opencv/ci-gha-workflow",
+    "ci-gha-branch": "main",
+    "ci-gha-commit": "26e5e9767c2278b18eec51763a1a85de7a44cfc3"
+  },
+  {
+    "label": "ippe-cached-rows",
+    "opencv-repo": "DinahK-2SO/opencv",
+    "opencv-branch": "bench/5x-ippe-cached-rows",
+    "opencv-commit": "2b3bcd5a4fc8aa3f6cbeadd737db0bc9883a6c37",
+    "ci-gha-repo": "opencv/ci-gha-workflow",
+    "ci-gha-branch": "main",
+    "ci-gha-commit": "26e5e9767c2278b18eec51763a1a85de7a44cfc3"
+  }
+]

@@ -146,6 +146,8 @@ try {
     }
 } finally { $env:LOCALAPPDATA=$savedLocalAppData }
 $checks += [ordered]@{test='portable-work-and-cache-paths';passed=$true}
+$checks += @(& (Join-Path $PSScriptRoot 'scripts\msbuild\tests\Test-ProfileSelection.ps1') `
+    -SourceRoot $PSScriptRoot -WorkRoot (Join-Path $root 'profile-selection'))
 $checks += @(& (Join-Path $PSScriptRoot 'scripts\msbuild\tests\Test-GitSourceCache.ps1') `
     -SourceRoot $PSScriptRoot -WorkRoot (Join-Path $root 'git-source-cache'))
 $checks += @(& (Join-Path $PSScriptRoot 'scripts\msbuild\tests\Test-ComparisonSelections.ps1') `
@@ -335,14 +337,17 @@ function Find-HandoffToolchain {
 @'
 function Read-ComparisonConfig($Path) {
     if ($Path -eq 'missing-fixture') { throw 'Intentional child configuration failure.' }
-    @{}
+    @{cases=@(@{label='fixture-case'})}
 }
 function Resolve-ComparisonWorkParent { Join-Path $PSScriptRoot 'unused-work' }
 '@ | Set-Content -LiteralPath (Join-Path $launcherFixture 'ComparisonSupport.psm1')
 @'
-function Assert-ComparisonSourceTree($SourceRoot,[switch]$SkipIntegrityChecks) {
+function Assert-ComparisonSourceTree($SourceRoot,[switch]$SkipIntegrityChecks,[string]$ProfilePath) {
     Set-Content -LiteralPath (Join-Path $PSScriptRoot 'skip-integrity.txt') -Value ([bool]$SkipIntegrityChecks)
+    Set-Content -LiteralPath (Join-Path $PSScriptRoot 'selected-profile.txt') -Value $ProfilePath
+    @{comparison_file='comparison.json';smoke_cases=@(@{tests=@('Fixture.pass')})}
 }
+function Resolve-ComparisonSourceJson($Root,$RelativePath) { Join-Path $Root $RelativePath }
 function Resolve-ComparisonCacheRoot { Join-Path $PSScriptRoot 'unused-cache' }
 '@ | Set-Content -LiteralPath (Join-Path $launcherFixture 'BootstrapSupport.psm1')
 $launcherTerminal=Join-Path $launcherFixture 'terminal.txt'
@@ -360,7 +365,10 @@ if ([int](Get-Content -LiteralPath (Join-Path $launcherFixture 'pid.txt')) -eq $
 if ((Get-Content -LiteralPath (Join-Path $launcherFixture 'skip-integrity.txt')).Trim() -cne 'True') {
     throw 'The default fast-mode switch was not forwarded through the fresh process.'
 }
-& (Join-Path $launcherFixture 'Run-Comparison.ps1') -Check -RepoIntegrityChecks:$true
+& (Join-Path $launcherFixture 'Run-Comparison.ps1') -Check -RepoIntegrityChecks:$true -ProfilePath '.\profile-ippe.json'
+if ((Get-Content -LiteralPath (Join-Path $launcherFixture 'selected-profile.txt')).Trim() -cne '.\profile-ippe.json') {
+    throw 'Profile selection was lost at the fresh-process boundary.'
+}
 if ((Get-Content -LiteralPath (Join-Path $launcherFixture 'skip-integrity.txt')).Trim() -cne 'False') {
     throw 'Explicit strict mode was lost at the fresh-process boundary.'
 }
@@ -401,7 +409,7 @@ $python=Join-Path $pythonRoot 'python.exe'
 $configurationPath=Join-Path $root 'configuration.json'
 Write-ComparisonJson @{
     status='configured_full_base_workload_pending_pilots';architecture='ARM64'
-    workload_check=@{projects=@('opencv_test_calib3d')}
+    workload_check=@{projects=@('opencv_test_core','opencv_test_calib3d','opencv_test_imgproc')}
     dependency_files=@(@{path=$python;sha256=(Get-FileHash $python).Hash})
 } $configurationPath
 $hostPath=Join-Path $root 'host.json'
@@ -424,8 +432,13 @@ $checks += [ordered]@{test='explicit-tools-required-and-frozen-without-execution
 $contract=Join-Path $root 'single-contract.json'
 Write-ComparisonJson @{} $contract
 $singleProtocol=Join-Path $root 'freeze\single.json'
+$ippePath=Join-Path $PSScriptRoot 'profile-ippe.json'
+$geometryConfiguration=Get-Content $configurationPath -Raw | ConvertFrom-Json
+$geometryConfiguration.workload_check.projects=@('opencv_test_core','opencv_test_geometry','opencv_test_imgproc')
+$geometryPath=Join-Path $root 'geometry-configuration.json'
+Write-ComparisonJson $geometryConfiguration $geometryPath
 & $freeze -Action Freeze -IndependentCase -BuildContract $contract -ProtocolPath $singleProtocol `
-    -ConfigurationReceipt $configurationPath -ReferenceHost $hostPath -ToolsFile $toolsPath `
+    -ConfigurationReceipt $geometryPath -ReferenceHost $hostPath -ToolsFile $toolsPath -ProfilePath $ippePath `
     -OutputRoot (Join-Path $root 'single-trial') -MinimumFreeMemoryGiB 16
 $single=Get-Content $singleProtocol -Raw | ConvertFrom-Json
 if (($single.order -join '|') -cne 'baseline' -or $single.order -isnot [array] -or
@@ -436,11 +449,24 @@ if ($single.minimum_free_memory_gib -ne 16 -or $frozen.minimum_free_memory_gib -
     throw 'Freeze did not preserve the requested or default free-memory gate.'
 }
 $checks += [ordered]@{test='single-case-protocol-with-captured-command';passed=$true}
+$pose4=$frozen.smoke_cases | Where-Object binary -CEQ 'opencv_test_calib3d.exe'
+$pose5=$single.smoke_cases | Where-Object binary -CEQ 'opencv_test_geometry.exe'
+if ($pose4.tests -cnotcontains 'Calib3d_SolvePnP.generic' -or
+    $pose4.tests -ccontains 'Calib3d_SolvePnP.accuracy_planar_tag' -or
+    $pose5.tests -cnotcontains 'Calib3d_SolvePnP.accuracy_planar' -or
+    $pose5.tests -cnotcontains 'Calib3d_SolvePnP.accuracy_planar_tag' -or
+    @($single.frozen_files | Where-Object path -CEQ $ippePath).Count -ne 1) {
+    throw 'Freeze lost the selected profile, IPPE tests or 4.x/5.x test binary mapping.'
+}
+$checks += [ordered]@{test='profile-driven-smoke-cases-and-compatible-project-selection';passed=$true}
 
 $seedRoot=Join-Path $root 'minimal-seed'
 New-Item -ItemType Directory -Path $seedRoot | Out-Null
 'Inventory-only fixture; not a runnable OpenCV payload.' |
     Set-Content -LiteralPath (Join-Path $seedRoot 'fixture.txt')
+$oldSeedProfile=$profile | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+$oldSeedProfile.PSObject.Properties.Remove('smoke_cases')
+Write-ComparisonJson $oldSeedProfile (Join-Path $seedRoot 'profile.json')
 Write-ComparisonJson @{
     schema_version=1;package_kind='local-functional-handoff';created_at=(Get-Date).ToString('o')
     files=@(Get-PackageInventory $seedRoot)
@@ -448,6 +474,10 @@ Write-ComparisonJson @{
 $assembled=Join-Path $root 'assembled'
 & (Join-Path $PSScriptRoot 'New-ComparisonFolder.ps1') -SeedPackage $seedRoot `
     -Destination $assembled -ReceiptPath (Join-Path $root 'assembly.json')
+$assembledProfile=Get-Content -LiteralPath (Join-Path $assembled 'payload\profile.json') -Raw | ConvertFrom-Json
+if (($assembledProfile.smoke_cases | ConvertTo-Json -Depth 6) -cne ($profile.smoke_cases | ConvertTo-Json -Depth 6)) {
+    throw 'Newly assembled legacy seed is missing the current profile tests.'
+}
 $runtime=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'source-manifest.json') -Raw | ConvertFrom-Json
 foreach ($file in $runtime.files) {
     if ((Get-FileHash -LiteralPath (Join-Path $assembled "payload\scripts\$($file.path)")).Hash -cne $file.sha256) {
