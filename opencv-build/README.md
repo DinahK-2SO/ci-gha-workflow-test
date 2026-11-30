@@ -90,6 +90,48 @@ the source/package/cache files are not edited outside normal Git cache updates.
 New dependency downloads, source/architecture identity checks and all build-result
 validation remain checked. Copies and manifest/evidence hashing are not skipped.
 
+### Time a single source file on Windows x64
+
+For the [IPPE row-pointer experiment](https://github.com/DinahK-2SO/opencv/pull/1),
+pass `-SingleFileRepo` to the same launcher from the **source `opencv-build`
+folder** (or its complete copy). It selects `single_translation_unit` from
+the profile (`modules/geometry/src/ippe.cpp` here). The two entries in the
+profile's `comparison_file`, or an explicit `-ConfigPath`, supply A and B.
+They must pin different OpenCV commits that differ only in that file, and
+the same CI builder. Without `-SingleFileRepo`, the launcher still runs full
+builds and the selected correctness checks.
+
+```powershell
+.\Run-Comparison.ps1 -ProfilePath profile-ippe.json -SingleFileRepo C:\ado\opencv-fork -WorkParent C:\ocv -Check
+.\Run-Comparison.ps1 -ProfilePath profile-ippe.json -SingleFileRepo C:\ado\opencv-fork -WorkParent C:\ocv
+```
+
+Use an idle **native x64 development machine** with x64 Python 3.9+ on PATH
+as `python`, Git, VS 2022 native x64 C++ tools, its bundled CMake/Ninja and
+Windows SDK `10.0.26100.0`. Supply a clean, local OpenCV checkout at A with
+both source revisions available. Fetch the candidate branch beforehand if
+needed. The launcher leaves the checkout in place; no lab run or research
+checkout is required. `-Check` checks the inputs and tools without compiling.
+
+The source-only workload uses its own reduced Release configuration: CMake
+and Ninja export the module's actual MSVC `/O2` compile command with
+precompiled headers disabled. Both versions use one staged source path and
+a freshly generated object each time. The stopwatch covers `cl.exe /c`
+from launch to exit, including object emission. It excludes configuration,
+linking and the full-profile tests. The selected CI action is not executed.
+
+One excluded `AB` warm-up is followed by `AB / AA / BA / AA / AA / AB / AA / BA`.
+`AA` recompiles the same baseline to estimate timing noise. Positive `A - B`
+favors the candidate. A screen passes only when both order medians favor B
+and the overall median paired saving exceeds the largest observed absolute
+`AA` gap. This is a screening rule, not a significance test.
+
+Each invocation creates a new `single-tu-<id>` under `-WorkParent` (or the
+usual per-user work parent). `result.json` includes the source selections,
+measurement order, warm-ups, trial times and decision; `command.json` and
+the logs preserve the compile command and diagnostics. See the [original
+development-machine measurements](https://github.com/DinahK-2SO/opencv-win-furnish/tree/b4f016e0011272ca224a58998ab011ad24fd5b0f/src/results/2026-1130/ippe-msvc-x64).
+
 ## 3. Read the results
 
 The command prints the run directory under the specified `-WorkParent`

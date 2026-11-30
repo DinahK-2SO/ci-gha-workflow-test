@@ -2,6 +2,7 @@
   "schema_version": 2,
   "profile_id": "opencv5x-windows-ippe-cached-rows",
   "comparison_file": "comparison-ippe.json",
+  "single_translation_unit": "modules/geometry/src/ippe.cpp",
   "smoke_cases": [
     {
       "projects": ["opencv_test_core"],

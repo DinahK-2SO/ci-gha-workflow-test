@@ -9,7 +9,8 @@ param(
     [switch]$PrepareOnly,
     [switch]$RepoIntegrityChecks,
     [Parameter(DontShow)][switch]$NestedInvocation,
-    [ValidateNotNullOrEmpty()][string]$ProfilePath='profile.json'
+    [ValidateNotNullOrEmpty()][string]$ProfilePath='profile.json',
+    [ValidateNotNullOrEmpty()][string]$SingleFileRepo
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -18,7 +19,10 @@ if (-not $NestedInvocation) {
     Write-Host "Comparison started: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz')"
 }
 try {
-if ('OpenCvBoundedProcess' -as [type]) {
+if ($SingleFileRepo -and ($PrepareOnly -or $CacheRoot -or $PSBoundParameters.ContainsKey('SourceTransport'))) {
+    throw 'Single-file mode uses a local checkout. Use -Check for preflight; -PrepareOnly, -CacheRoot and -SourceTransport are full-build options.'
+}
+if (-not $SingleFileRepo -and ('OpenCvBoundedProcess' -as [type])) {
     $childArguments=@('-NoLogo','-NoProfile','-NonInteractive','-File',$PSCommandPath,'-NestedInvocation')
     if ($PSBoundParameters.ContainsKey('ProfilePath')) { $childArguments+=@('-ProfilePath',$ProfilePath) }
     foreach ($name in @('ConfigPath','WorkParent','CacheRoot','SourceTransport')) {
@@ -41,11 +45,23 @@ if (-not (Test-Path -LiteralPath $payload)) {
         }
         Import-Module (Join-Path $PSScriptRoot $name) -Force
     }
-    if ($Check) {
+    if ($Check -or $SingleFileRepo) {
         $profile=Assert-ComparisonSourceTree $PSScriptRoot -ProfilePath $ProfilePath -SkipIntegrityChecks:$SkipIntegrityChecks
         if (-not $ConfigPath) { $ConfigPath=Resolve-ComparisonSourceJson $PSScriptRoot $profile.comparison_file }
         $config=Read-ComparisonConfig $ConfigPath $WorkParent $CacheRoot $SourceTransport
-        $null=Resolve-ComparisonWorkParent $config $PSScriptRoot
+        $parent=Resolve-ComparisonWorkParent $config $PSScriptRoot
+        if ($SingleFileRepo) {
+            if (-not $profile.PSObject.Properties['single_translation_unit']) { throw 'Choose a profile with single_translation_unit, such as profile-ippe.json.' }
+            $python=(Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+            $out=Join-Path $parent ('single-tu-'+[guid]::NewGuid().ToString('N').Substring(0,12))
+            $arguments=@('-B',(Join-Path $PSScriptRoot 'single-tu\measure.py'),
+                '--repo',(Get-Item -LiteralPath $SingleFileRepo).FullName,'--out',$out,
+                '--profile',(Resolve-ComparisonSourceJson $PSScriptRoot $ProfilePath),'--config',(Get-Item -LiteralPath $ConfigPath).FullName)
+            if ($Check) { $arguments+='--check' } else { Write-Host "Single-file run: $out" }
+            & $python @arguments
+            if ($LASTEXITCODE -ne 0) { throw "Single-file comparison failed (exit $LASTEXITCODE)." }
+            return
+        }
         $tools=Find-HandoffToolchain
         $cacheRoot=Resolve-ComparisonCacheRoot $config $PSScriptRoot
         Write-Output "Profile: $ProfilePath; cases: $($config.cases.label -join ', '); selected C++ checks per case: $(@($profile.smoke_cases | ForEach-Object { $_.tests }).Count)."
@@ -62,6 +78,7 @@ if (-not (Test-Path -LiteralPath $payload)) {
     Invoke-ComparisonScript (Join-Path $folder 'Run-Comparison.ps1') $arguments
     return
 }
+if ($SingleFileRepo) { throw 'Run -SingleFileRepo from the source opencv-build folder, not an assembled full-build payload.' }
 if ($PSBoundParameters.ContainsKey('ProfilePath')) { throw 'This assembled folder already contains a frozen payload/profile.json. Select -ProfilePath from the source opencv-build folder.' }
 if (-not $ConfigPath) { $ConfigPath=Join-Path $PSScriptRoot 'comparison.json' }
 foreach ($name in @('HandoffSupport.psm1','package-manifest.json','comparison-launchers.json')) {
