@@ -28,6 +28,21 @@ try {
     try { $null=Read-DlsConfig $tmp } catch { if ($_.Exception.Message -notlike 'compile_pairs must*') { throw }; $refused=$true }
     if (!$refused) { throw 'Accepted fractional trial count' }
 } finally { Remove-Item -LiteralPath $tmp }
+
+$skipDir = Join-Path ([IO.Path]::GetTempPath()) ('dls-skip-' + [guid]::NewGuid().ToString('N'))
+$installerRoot = ${env:ProgramFiles(x86)}
+try {
+    ${env:ProgramFiles(x86)} = $skipDir
+    & "$PSScriptRoot\Run-DlsComparison.ps1" -OutputDirectory $skipDir 6>$null
+    $skips = @(Get-Content -LiteralPath "$skipDir\summary.txt" | Where-Object { $_ -match '^\| Visual Studio' })
+    if ($skips.Count -ne 2 -or $skips[0] -notlike '*2022 (skipped:*' -or $skips[1] -notlike '*2026 (skipped:*') {
+        throw 'Missing toolchains must both appear as skipped in the comparison table'
+    }
+} finally {
+    ${env:ProgramFiles(x86)} = $installerRoot
+    if (Test-Path -LiteralPath "$skipDir\summary.txt") { Remove-Item -LiteralPath "$skipDir\summary.txt" }
+    if (Test-Path -LiteralPath $skipDir) { Remove-Item -LiteralPath $skipDir }
+}
 if ($ResultDirectory) {
     $r = Get-Content -LiteralPath "$ResultDirectory\result.json" -Raw | ConvertFrom-Json
     $lines = @(Get-Content -LiteralPath "$ResultDirectory\report.txt")

@@ -1,10 +1,13 @@
 # Paired DLS fill experiment for native Windows
 
-**To compare steady-state runtime across Windows and WSL**, edit
+**To compare compile time and matrix-fill runtime on VS 2022 and VS 2026**,
+run `.\Run-DlsComparison.ps1`. It measures each installed native C++ toolchain
+in turn, skips missing ones, and prints a single table of medians.
+
+For a separate **steady-state runtime comparison across Windows and WSL**, edit
 [`runtime-matrix.jsonc`](runtime-matrix.jsonc) and run `.\Run-RuntimeMatrix.ps1`.
 Choose any subset of MSVC 2019/2022/2026, Windows GCC/Clang or WSL GCC/Clang.
-See [matrix usage, commands and repeat counts](matrix/README.md). The
-older MSVC compile/runtime comparison and fixed GCC order probe remain separate.
+See [matrix usage, commands and repeat counts](matrix/README.md).
 
 Copy **this directory alone** to a local drive. It compares two versions of
 the same 1,968 assignments: `original.cpp` accesses matrix/vector elements
@@ -20,7 +23,7 @@ GCC toolchain; it does not replace or run the MSVC comparison below.
 
 ## Run
 
-Use PowerShell 7, native x64 or ARM64 Windows, a VS 2022 installation with
+Use PowerShell 7, native x64 or ARM64 Windows, VS 2022 and/or VS 2026 with
 matching native C++ tools, and Windows SDK `10.0.26100.0`. The **full build
 harness** in the sibling `opencv-build` folder has different toolchain requirements.
 Use an idle machine with at least 24 GiB of free memory. The runner refuses
@@ -30,11 +33,18 @@ under `%TEMP%` unless explicitly provided.
 
 ```powershell
 .\Run-DlsComparison.ps1
-# Or choose a config, installed edition and NEW results directory:
+# Or measure just one installation, with a config and NEW results directory:
 .\Run-DlsComparison.ps1 -ConfigPath .\config.json `
   -VisualStudio 'C:\Program Files\Microsoft Visual Studio\2022\Enterprise' `
   -OutputDirectory C:\measurements\dls-001
 ```
+
+The final table is also saved to `summary.txt` in the output directory.
+The first two timing columns are median compiler wall time (seconds); the
+last two are median timed kernel nanoseconds per matrix fill (original and
+cached-pointer, respectively). Missing toolchains show `skipped`, not zero;
+an installed toolchain that fails is reported as `failed` and makes the
+command fail after the table is printed.
 
 | Config key | Applies to each variant |
 |---|---|
@@ -83,11 +93,13 @@ from different toolchains, hosts or sweep counts should not be pooled.
   and caches still matter. No outlier removal, automatic retry, or
   performance-significance claim.
 
-`result.json` retains machine-readable records; `*.log` retains exact command
-output. An error fails the run instead of treating missing samples as zero.
+Each measured toolchain has its own `vs2022\` or `vs2026\` subdirectory:
+`result.json` retains machine-readable records and `*.log` retains exact
+command output. With an explicit `-VisualStudio` path these files remain
+directly in the output directory.
 Results include local paths and environment diagnostics; review before sharing.
 Run `.\Test-Experiment.ps1` for logic-only tests, or give it `-ResultDirectory`
-to additionally validate a completed run.
+pointing to the directory containing a toolchain's `result.json` to validate its run.
 
 **Source and license:** `seed\provenance.json` identifies the OpenCV 4.10.0
 source commit/function and hashes for the two generated translation units,
