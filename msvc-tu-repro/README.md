@@ -5,6 +5,7 @@ Copy **this entire `msvc-tu-repro` folder** to a local disk. Each selector prepa
 | `-Case` | Baseline vs. candidate | Correctness boundary |
 |---|---|---|
 | `unicode` | `std::pair` entries vs. two-field aggregates, with identical range literals, headers and `std::initializer_list`. | The reader writes every ordered field including the sentinel, then the base flag for every code point. It does not test the separate case/whitespace maps. |
+| `unicode-maps` | The three remaining uint32-pair tables vs. plain records for the exact same literals and map boundaries. | Writes ordered lowercase, uppercase and spacing-range entries, then checks lowercase and spacing membership for every code point. The source oracle does not call either compiled binary-search implementation. |
 | `onnx` | Chained literal registrations vs. a descriptor table and one insertion loop in `ONNXImporter2`. | Same case-sensitive `std::map`, aliases, overwrite order and invoked handler for every key. Only the literal prefix of the AI domain is reduced; the dynamic simple-layer loop is outside the fixture. |
 | `broadcast` | Collapse dimensions and byte strides inside each typed functor instantiation vs. sharing the same pinned statements in a non-template helper. | Every coordinate's two input offsets and output offset are compared with the original uncollapsed layouts, including contiguous, zero-stride, padded and singleton cases. A typed scalar probe keeps distinct instantiations; it is not the full numeric kernel. |
 | `tflite` | Literal `TFLiteImporter` registrations vs. a descriptor table and loop. | Retains the different handler signature, static table, early return and by-value result. The reader invokes the key-to-handler mapping on two calls. A stub reports handler identity; it does not parse a model. |
@@ -35,7 +36,30 @@ The runner checks all input hashes. It compiles each reader outside the timed in
 
 A shorter isolated compile is a lead only. Confirm functionality and runtime in the real target, compare the pinned unmodified product with the exact proposed commit, then check a clean uninstrumented native MSBuild build before describing a product win.
 
-**Validation scope (2026-12-09):** all five selectors have been built, linked and run against their independent output oracles with native Windows x64 MSVC 19.52, in both order directions. The table and importer selectors exercise the representation or registration change only. The broadcast and resize selectors do not substitute for full numerical-kernel, runtime or ARM64 qualification. Timing receipts are kept outside this repository.
+To check a real product Unicode object separately from the reduced case, compile
+`full-tu\unicode-product-check.cpp` with that checkout's private tokenizer header,
+link it with the matching native `unicode-data.obj` and Release runtime, and run
+it with a new binary output path. Compare its SHA-256 with the prepared Unicode
+`expected.bin` only after verifying that the entries at the product pin match the
+fixture pin. The reader exercises the real object, not another definition of the
+table. It is not a substitute for the linked tokenizer tests.
+
+Use the analogous `full-tu\unicode-product-maps-check.cpp` reader with the
+`unicode-maps` oracle for the additional case/spacing tables. Include the
+matching real `unicode.cpp` consumer in compile and linked functional checks:
+its lowercase and spacing-mark binary-search predicates name the row type.
+
+The optional product runtime probe, `full-tu\importer-runtime-check.cpp`, links
+against the matching native DNN/core libraries and headers. Pass four arguments:
+`onnx` or `tflite`, a pinned model path, a fresh layer-name output file, and
+the number of measured loads (1-10000). It reads the model into memory once,
+selects the OpenCV CPU engine, discards one warmup, and prints the sum of the
+loader-call durations in nanoseconds. Compare layer-name output bytes across
+products; time both orders with unchanged-baseline controls. This isolates
+importer setup, not disk I/O or inference. Run real inference/reference tests
+separately. Use matching DLLs (including the DNN runtime DLL) in each process.
+
+**Validation scope (2026-12-09):** all six selectors have been built, linked and run against their independent output oracles with native Windows x64 MSVC 19.52, in both order directions. The table and importer selectors exercise the representation or registration change only. The broadcast and resize selectors do not substitute for full numerical-kernel, runtime or ARM64 qualification. Timing receipts are kept outside this repository.
 
 ## Separate full-TU input: rotary embedding
 

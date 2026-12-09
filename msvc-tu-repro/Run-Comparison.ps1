@@ -14,7 +14,7 @@ if ((Test-Path -LiteralPath $out) -or $out.StartsWith($src.TrimEnd('\')+'\',[Str
 $manifest=Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $src 'manifest.json') | ConvertFrom-Json -AsHashtable
 if ($manifest.schema -ne 1 -or $manifest.stage -ne 'prepared-only' -or
     $manifest.opencv -ne '8b5e51541d6ae89aa8a122558d86cec67301eeca' -or
-    $manifest.case -notin 'unicode','onnx','tflite','broadcast','resize-block') { throw 'Unexpected prepared manifest.' }
+    $manifest.case -notin 'unicode','unicode-maps','onnx','tflite','broadcast','resize-block') { throw 'Unexpected prepared manifest.' }
 $names=@('expected.bin'; foreach ($v in 'A','B') { foreach ($n in 'case.hpp','case.cpp','check.cpp','driver.hpp') { "$v/$n" } })
 if ($manifest.files.Count -ne $names.Count) { throw 'Incorrect prepared file set.' }
 foreach ($n in $names) {
