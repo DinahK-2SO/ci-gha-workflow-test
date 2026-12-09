@@ -22,11 +22,21 @@ void imageWork(const cv::Mat& src, cv::Mat& blurred, cv::Mat& resized)
     cv::GaussianBlur(src, blurred, cv::Size(5, 5), 1.1, 0, cv::BORDER_REFLECT);
     cv::resize(blurred, resized, cv::Size(173, 131), 0, 0, cv::INTER_LINEAR);
 }
+
+cv::Mat readFloats(const char* path, int columns)
+{
+    cv::Mat values(1, columns, CV_32F);
+    std::ifstream input(path, std::ios::binary);
+    const auto size = static_cast<std::streamsize>(columns * sizeof(float));
+    input.read(reinterpret_cast<char*>(values.ptr<float>()), size);
+    require(input.gcount() == size && input.peek() == std::char_traits<char>::eof(), "wrong reference tensor size");
+    return values;
+}
 }
 
 int main(int argc, char** argv)
 {
-    if (argc != 4) return 2;
+    if (argc != 4 && argc != 7) return 2;
     try
     {
         cv::setNumThreads(1);
@@ -61,6 +71,26 @@ int main(int argc, char** argv)
             require(!names.empty(), "model has no layers");
             out << '\n' << pair.first << '\n';
             for (const auto& name : names) out << name.size() << ':' << name << '\n';
+        }
+        if (argc == 7)
+        {
+            const cv::MatShape dims({2, 2, 3});
+            float samples[12] = {3.e-6f, 0, 0, 0, 0, 0, 4.e-6f, 0, 0, 0, 0, 0};
+            cv::Mat input(dims, CV_32F, samples);
+            cv::Mat expected(dims, CV_32F, cv::Scalar(0));
+            expected.ptr<float>()[0] = 0.6f;
+            expected.ptr<float>()[6] = 0.8f;
+            auto onnx = cv::dnn::readNetFromONNX(cv::String(argv[4]), cv::dnn::ENGINE_OPENCV);
+            onnx.setInput(input);
+            const auto normResult = onnx.forward();
+            require(normResult.shape() == expected.shape() && cv::checkRange(normResult) &&
+                    cv::norm(normResult, expected, cv::NORM_INF) < 1.e-6, "ONNX L2 inference mismatch");
+            auto lite = cv::dnn::readNetFromTFLite(cv::String(argv[2]), cv::dnn::ENGINE_OPENCV);
+            lite.setInput(readFloats(argv[5], 2));
+            const auto fcResult = lite.forward();
+            const auto fcExpected = readFloats(argv[6], 3);
+            require(fcResult.shape() == fcExpected.shape() && cv::checkRange(fcResult) &&
+                    cv::norm(fcResult, fcExpected, cv::NORM_INF) < 1.e-5, "TFLite FC inference mismatch");
         }
         out.close();
         require(!out.fail(), "output write failed");

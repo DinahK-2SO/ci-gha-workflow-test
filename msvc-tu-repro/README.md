@@ -63,6 +63,16 @@ checks the EXR round trip and camera registry, and prints the elapsed time for
 the repeated image operations. Compare the output bytes in separate processes
 with matching DLLs; an isolated batch is not evidence for the entire build.
 
+To check actual DNN inference as well, pass three additional arguments: an ONNX
+L2-normalization model for axis 0, the fully connected TFLite input (two
+little-endian float32s), and its reference output (three float32s). For this
+mode the second model argument must be `fully_connected.tflite`. Use the
+pinned `opencv_extra` test data for the comparison. With NumPy available, the
+two tensors can be exported from `testdata/dnn/tflite` using
+`numpy.load(path, allow_pickle=False).astype("<f4").tofile(output)` on
+`fully_connected_inp.npy` and `fully_connected_out_Identity.npy`. The probe
+checks shapes, finite values and numerical error separately from the image clock.
+
 To check a real product Unicode object separately from the reduced case, compile
 `full-tu\unicode-product-check.cpp` with that checkout's private tokenizer header,
 link it with the matching native `unicode-data.obj` and Release runtime, and run
