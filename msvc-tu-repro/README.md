@@ -12,7 +12,7 @@ Copy **this entire `msvc-tu-repro` folder** to a local disk. Each selector prepa
 
 ## Prepare without a compiler
 
-Use PowerShell 7.2+, Git and a local OpenCV checkout containing the pinned commit and the four source blobs. A partial Git clone can fetch missing objects: cache them before disconnecting. No download or tool installation is performed by the package itself. Use **new** work directories outside the package and checkout, in approved internal storage.
+Use PowerShell 7.2+, Git and a local OpenCV checkout containing the pinned commit and the five source blobs. A partial Git clone can fetch missing objects: cache them before disconnecting. No download or tool installation is performed by the package itself. Use **new** work directories outside the package and checkout, in approved internal storage.
 
 ```powershell
 .\Prepare-Case.ps1 -Case onnx -OpenCvRepository C:\ado\opencv -OutputDirectory C:\work\onnx-input-01
@@ -34,6 +34,8 @@ Use an idle native Windows x64/x64 or ARM64/ARM64 MSVC developer environment wit
 The runner checks all input hashes. It compiles each reader outside the timed interval, checks both warmups, then alternates ABBA/BAAB blocks in fresh object directories. The clock covers compiler process launch through exit for `case.cpp`. Linking, running the produced reader and comparing its output hash are untimed; all measured objects must pass. `run.json` records the toolset, flags, hashes, architecture and completion status. Only a complete run has a usable `trials.csv`; inspect both order directions and baseline variation. Compiler logs, binaries and timing data stay internal.
 
 A shorter isolated compile is a lead only. Confirm functionality and runtime in the real target, compare the pinned unmodified product with the exact proposed commit, then check a clean uninstrumented native MSBuild build before describing a product win.
+
+**Validation scope (2026-12-09):** all five selectors have been built, linked and run against their independent output oracles with native Windows x64 MSVC 19.52, in both order directions. The table and importer selectors exercise the representation or registration change only. The broadcast and resize selectors do not substitute for full numerical-kernel, runtime or ARM64 qualification. Timing receipts are kept outside this repository.
 
 ## Separate full-TU input: rotary embedding
 
