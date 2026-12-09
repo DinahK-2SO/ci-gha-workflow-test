@@ -1,0 +1,8 @@
+diff --git a/modules/dnn/src/layers/rotary_embedding_layer.cpp b/modules/dnn/src/layers/rotary_embedding_layer.cpp
+--- a/modules/dnn/src/layers/rotary_embedding_layer.cpp
++++ b/modules/dnn/src/layers/rotary_embedding_layer.cpp
+@@ -5,3 +5,3 @@
+ #include "../precomp.hpp"
+-#include "cpu_kernels/fast_gemm.hpp"
++#include <opencv2/core/hal/intrin.hpp>
+ #include "cpu_kernels/softmax.hpp"
