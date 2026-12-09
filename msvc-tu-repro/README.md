@@ -36,6 +36,33 @@ The runner checks all input hashes. It compiles each reader outside the timed in
 
 A shorter isolated compile is a lead only. Confirm functionality and runtime in the real target, compare the pinned unmodified product with the exact proposed commit, then check a clean uninstrumented native MSBuild build before describing a product win.
 
+### Real world-target PCH batch
+
+The optional `full-tu\Measure-WorldPchBatch.ps1` uses an external **clean, pinned
+OpenCV checkout and its completed native Visual Studio Release world build**
+with exactly one CMake-generated C++ PCH helper. It works from the copied
+`msvc-tu-repro` folder; it does not depend on a notes checkout. From the same
+native developer environment used to build that library:
+
+```powershell
+.\full-tu\Measure-WorldPchBatch.ps1 -SourceDirectory C:\ocv\source -BuildDirectory C:\ocv\build -ExpectedCommit <full-commit> -ResultsDirectory C:\ocv\new-pch-batch
+```
+
+The eight sources span core, imgproc, features, DNN, photo and stitching.
+Both arms use their recorded product commands and include locations. A removes
+only the generated PCH switches; B first compiles the helper into a fresh PCH,
+then builds the same sources. B's reported compiler time includes creating it.
+Each invocation writes to a new object path, keeps floating-point flags, and
+rejects PCH mismatch warnings. Compare the scored AB, AA and BA pairs after
+the excluded warmups; keep `run.json`, `trials.csv` and logs internally.
+
+`full-tu\world-pch-consumer.cpp` links to the real world library. Pass a model
+path for the native ONNX engine, a TFLite model path and a new binary output
+path. It writes deterministic resized image pixels and loaded layer names,
+checks the EXR round trip and camera registry, and prints the elapsed time for
+the repeated image operations. Compare the output bytes in separate processes
+with matching DLLs; an isolated batch is not evidence for the entire build.
+
 To check a real product Unicode object separately from the reduced case, compile
 `full-tu\unicode-product-check.cpp` with that checkout's private tokenizer header,
 link it with the matching native `unicode-data.obj` and Release runtime, and run
