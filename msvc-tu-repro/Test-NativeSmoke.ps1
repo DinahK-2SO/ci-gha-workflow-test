@@ -38,7 +38,7 @@ try {
             try {
                 & $tools.Compiler @flags (Join-Path $src 'case.cpp') (Join-Path $src 'check.cpp') '/Fe:check.exe' '/link' '/INCREMENTAL:NO' *> compile.log
                 if ($LASTEXITCODE) { throw "Compilation failed for $case/$variant; see $dir\compile.log." }
-                Assert-FixtureImage (Join-Path $dir 'check.exe') $arch
+                Assert-FixtureMachine (Join-Path $dir 'check.exe') $arch
                 & .\check.exe .\actual.bin
                 if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath '.\actual.bin').Hash -cne $manifest.files['expected.bin']) {
                     throw "Compiled output mismatch for $case/$variant."

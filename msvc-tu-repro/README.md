@@ -75,7 +75,7 @@ with exactly one CMake-generated C++ PCH helper. It works from the copied
 native developer environment used to build that library:
 
 ```powershell
-.\full-tu\Measure-WorldPchBatch.ps1 -SourceDirectory C:\ocv\source -BuildDirectory C:\ocv\build -ExpectedCommit <full-commit> -ResultsDirectory C:\ocv\new-pch-batch
+.\full-tu\Measure-WorldPchBatch.ps1 -SourceDirectory C:\ocv\source -BuildDirectory C:\ocv\build -ExpectedCommit fed20f60e9b4953834ae35f9bf98325401c4d01b -ResultsDirectory C:\ocv\new-pch-batch
 ```
 
 The eight sources span core, imgproc, features, DNN, photo and stitching.
@@ -85,6 +85,18 @@ then builds the same sources. B's reported compiler time includes creating it.
 Each invocation writes to a new object path, keeps floating-point flags, and
 rejects PCH mismatch warnings. Compare the scored AB, AA and BA pairs after
 the excluded warmups; keep `run.json`, `trials.csv` and logs internally.
+
+For an **untimed ARM64 compilation check**, use a clean checkout of
+[the PCH product candidate](https://github.com/DinahK-2SO/opencv/commit/fed20f60e9b4953834ae35f9bf98325401c4d01b)
+and a short, fresh local work path. The following command generates a native
+Release world project, captures the compiler records for the eight real TUs
+and replays them both ways. It checks the ARM64 COFF machine field of each
+object, including the PCH creator. This checks compatibility, not a full
+world build, product linkage, PowerLab qualification or a speedup.
+
+```powershell
+.\full-tu\Test-WorldPchSmoke.ps1 -ExpectedArchitecture arm64 -OpenCvRepository C:\ocv\source -WorkDirectory C:\ocv\pch-arm64-smoke
+```
 
 `full-tu\world-pch-consumer.cpp` links to the real world library. Pass a model
 path for the native ONNX engine, a TFLite model path and a new binary output
@@ -127,6 +139,11 @@ importer setup, not disk I/O or inference. Run real inference/reference tests
 separately. Use matching DLLs (including the DNN runtime DLL) in each process.
 
 **Validation scope (2026-12-09):** all six selectors have been built, linked and run against their independent output oracles with native Windows x64 MSVC 19.52, in both order directions. The table and importer selectors exercise the representation or registration change only. The broadcast and resize selectors do not substitute for full numerical-kernel, runtime or ARM64 qualification. Timing receipts are kept outside this repository.
+
+**ARM64 portability (2026-12-10):** on [native Windows ARM64 CI](https://github.com/DinahK-2SO/ci-gha-workflow-test/actions/runs/48448447391),
+both variants of all six standalone cases compiled, linked and matched their
+expected output. No time comparison was taken. The aligned full-build result
+reported on December 10 remains **x64 only**.
 
 ## Separate full-TU input: rotary embedding
 

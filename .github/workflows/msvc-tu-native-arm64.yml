@@ -23,7 +23,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $src = Join-Path $env:RUNNER_TEMP 'opencv-fixture-source'
+          $src = Join-Path $env:RUNNER_TEMP 'ocv'
           $pin = '8b5e51541d6ae89aa8a122558d86cec67301eeca'
           git init --quiet $src
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -33,6 +33,13 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $got = git -C $src rev-parse --verify 'FETCH_HEAD^{commit}'
           if ($LASTEXITCODE -or $got -cne $pin) { throw 'Unexpected OpenCV revision.' }
+          $pch = 'fed20f60e9b4953834ae35f9bf98325401c4d01b'
+          git -C $src remote add candidate https://github.com/DinahK-2SO/opencv.git
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C $src -c protocol.version=2 fetch --quiet --depth=1 --filter=blob:none candidate $pch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C $src -c core.longpaths=true checkout --quiet --detach $pch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Compile and run both variants of all six cases (no timing)
         shell: cmd
         run: |
@@ -46,5 +53,7 @@ jobs:
           )
           @call "%ARM_VS%\Common7\Tools\VsDevCmd.bat" -no_logo -host_arch=arm64 -arch=arm64
           @if errorlevel 1 exit /b 1
-          @pwsh -NoLogo -NoProfile -File "%GITHUB_WORKSPACE%\msvc-tu-repro\Test-NativeSmoke.ps1" -ExpectedArchitecture arm64 -OpenCvRepository "%RUNNER_TEMP%\opencv-fixture-source" -WorkDirectory "%RUNNER_TEMP%\msvc-fixture-smoke"
+          @pwsh -NoLogo -NoProfile -File "%GITHUB_WORKSPACE%\msvc-tu-repro\Test-NativeSmoke.ps1" -ExpectedArchitecture arm64 -OpenCvRepository "%RUNNER_TEMP%\ocv" -WorkDirectory "%RUNNER_TEMP%\msvc-fixture-smoke"
+          @if errorlevel 1 exit /b 1
+          @pwsh -NoLogo -NoProfile -File "%GITHUB_WORKSPACE%\msvc-tu-repro\full-tu\Test-WorldPchSmoke.ps1" -ExpectedArchitecture arm64 -OpenCvRepository "%RUNNER_TEMP%\ocv" -WorkDirectory "%RUNNER_TEMP%\pch"
           @exit /b %errorlevel%

@@ -12,7 +12,8 @@ param(
     [Parameter(Mandatory)][string]$SourceDirectory,
     [Parameter(Mandatory)][string]$BuildDirectory,
     [Parameter(Mandatory)][string]$ExpectedCommit,
-    [Parameter(Mandatory)][string]$ResultsDirectory
+    [Parameter(Mandatory)][string]$ResultsDirectory,
+    [switch]$SmokeOnly
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -75,35 +76,43 @@ function Compile($key,$arm,$id,$batch,$pch,$create) {
     $pi.RedirectStandardOutput=$true;$pi.RedirectStandardError=$true;$pi.ArgumentList.Add('@'+$rsp)
     $p=[Diagnostics.Process]::new();$p.StartInfo=$pi
     try {
-        $clock=[Diagnostics.Stopwatch]::StartNew()
+        if (!$SmokeOnly) { $clock=[Diagnostics.Stopwatch]::StartNew() }
         if (!$p.Start()) { throw "Could not start $cl." }
-        $stdout=$p.StandardOutput.ReadToEndAsync();$stderr=$p.StandardError.ReadToEndAsync();$p.WaitForExit();$clock.Stop()
+        $stdout=$p.StandardOutput.ReadToEndAsync();$stderr=$p.StandardError.ReadToEndAsync();$p.WaitForExit()
+        if (!$SmokeOnly) { $clock.Stop() }
         $msg=$stdout.GetAwaiter().GetResult()+$stderr.GetAwaiter().GetResult()
         [IO.File]::WriteAllText((Join-Path $trial 'compiler.log'),$msg)
         if ($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath $obj -PathType Leaf) -or $msg -match '(?i)(warning C460[25]|warning C465[123]|warning C4599|warning D9002)') {
             throw "Failed or inconsistent compilation; see $trial."
         }
-        return $clock.Elapsed.TotalMilliseconds
+        Assert-FixtureMachine $obj $arch -Coff
+        if (!$SmokeOnly) { return $clock.Elapsed.TotalMilliseconds }
     } finally { $p.Dispose() }
 }
 $null=New-Item -ItemType Directory -Path $out
 $rows=[Collections.Generic.List[object]]::new()
 $meta=[ordered]@{status='incomplete';pin=$ExpectedCommit;arch=$arch;toolset=$env:VCToolsVersion;compilerSHA256=(Get-FileHash $cl).Hash
     commandsSHA256=(Get-FileHash $log[0].FullName).Hash;units=$units;scope='sum of serial native compiler-process intervals, fresh PCH construction included in B'}
+if ($SmokeOnly) { $meta.scope='native COFF/PCH smoke only; no timing' }
 try {
-    $sequence='A','B','A','B','A','A','B','A'
+    $sequence=if ($SmokeOnly) {'A','B'} else {'A','B','A','B','A','A','B','A'}
     for ($i=0;$i -lt $sequence.Count;$i++) {
-        if (Get-Process -Name cl,clang-cl,msbuild,link,ninja -ErrorAction SilentlyContinue) { throw 'Competing build processes; do not time this batch.' }
+        if (!$SmokeOnly -and (Get-Process -Name cl,clang-cl,msbuild,link,ninja -ErrorAction SilentlyContinue)) { throw 'Competing build processes; do not time this batch.' }
         $arm=$sequence[$i];$batch=Join-Path $out "$i-$arm";$null=New-Item -ItemType Directory -Path $batch
         $pch=Join-Path $batch 'world.pch'
         $prep=if ($arm -eq 'B') { Compile $helper[0] $arm 'pch' $batch $pch $true } else { 0.0 }
         if ($arm -eq 'B' -and !(Test-Path -LiteralPath $pch -PathType Leaf)) { throw 'The PCH was not created in the measured batch.' }
         $total=$prep
-        for ($j=0;$j -lt $units.Count;$j++) { $total+=Compile ([IO.Path]::GetFullPath((Join-Path $src $units[$j]))) $arm $j $batch $pch $false }
-        $rows.Add([pscustomobject]@{trial=$i;warmup=($i -lt 2);arm=$arm;unitCount=$units.Count;pchMs=$prep;compilerWallMs=$total})
+        for ($j=0;$j -lt $units.Count;$j++) {
+            $ms=Compile ([IO.Path]::GetFullPath((Join-Path $src $units[$j]))) $arm $j $batch $pch $false
+            if (!$SmokeOnly) { $total+=$ms }
+        }
+        if (!$SmokeOnly) { $rows.Add([pscustomobject]@{trial=$i;warmup=($i -lt 2);arm=$arm;unitCount=$units.Count;pchMs=$prep;compilerWallMs=$total}) }
+        else { Write-Host "$($arch): $arm compiled all $($units.Count) native product objects." }
     }
-    $rows|Export-Csv -Encoding utf8 -LiteralPath (Join-Path $out 'trials.csv');$meta.status='complete'
+    if (!$SmokeOnly) { $rows|Export-Csv -Encoding utf8 -LiteralPath (Join-Path $out 'trials.csv') }
+    $meta.status='complete'
 } finally {
-    $meta.passed=$rows.Count
+    if (!$SmokeOnly) { $meta.passed=$rows.Count }
     $meta|ConvertTo-Json -Depth 4|Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'run.json')
 }

@@ -1,0 +1,7 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Target Name="SelectWorldPchSmokeInputs" BeforeTargets="ClCompile" Condition="'$(MSBuildProjectName)'=='opencv_world'">
+    <ItemGroup>
+      <ClCompile Remove="@(ClCompile)" Condition="'%(ClCompile.Filename)%(ClCompile.Extension)' != 'cmake_pch.cxx' and '%(ClCompile.Filename)%(ClCompile.Extension)' != 'alloc.cpp' and '%(ClCompile.Filename)%(ClCompile.Extension)' != 'templmatch.cpp' and '%(ClCompile.Filename)%(ClCompile.Extension)' != 'blobdetector.cpp' and '%(ClCompile.Filename)%(ClCompile.Extension)' != 'rnn2_layer.cpp' and '%(ClCompile.Filename)%(ClCompile.Extension)' != 'tile2_layer.cpp' and '%(ClCompile.Filename)%(ClCompile.Extension)' != 'datafile.cpp' and '%(ClCompile.Filename)%(ClCompile.Extension)' != 'denoising.cpp' and '%(ClCompile.Filename)%(ClCompile.Extension)' != 'stitcher.cpp'"/>
+    </ItemGroup>
+  </Target>
+</Project>

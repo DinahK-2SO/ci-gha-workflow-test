@@ -61,7 +61,7 @@ function Invoke-Trial($Variant,$Block,$Position,$Warmup) {
     $file=Join-Path $src "$Variant\case.cpp"
     $elapsed=Invoke-Tool $cl ($flags+@('/Focase.obj',$file)) $dir (Join-Path $dir 'compile.log')
     $null=Invoke-Tool $link @('/NOLOGO','/INCREMENTAL:NO','/SUBSYSTEM:CONSOLE','/OUT:check.exe','case.obj',(Join-Path $out "check-$Variant.obj")) $dir (Join-Path $dir 'link.log')
-    Assert-FixtureImage (Join-Path $dir 'check.exe') $arch
+    Assert-FixtureMachine (Join-Path $dir 'check.exe') $arch
     $actual=Join-Path $dir 'actual.bin'
     $null=Invoke-Tool (Join-Path $dir 'check.exe') @($actual) $dir (Join-Path $dir 'check.log')
     if ((Get-FileHash -LiteralPath $actual).Hash -ne $manifest.files['expected.bin']) { throw "Incorrect compiled output: $id" }
