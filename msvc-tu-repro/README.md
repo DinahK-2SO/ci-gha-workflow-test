@@ -11,6 +11,7 @@ Copy **this entire `msvc-tu-repro` folder** to a local disk. Each selector prepa
 |---|---|---|
 | `unicode` | `std::pair` entries vs. two-field aggregates, with identical range literals, headers and `std::initializer_list`. | The reader writes every ordered field including the sentinel, then the base flag for every code point. It does not test the separate case/whitespace maps. |
 | `unicode-maps` | The three remaining uint32-pair tables vs. plain records for the exact same literals and map boundaries. | Writes ordered lowercase, uppercase and spacing-range entries, then checks lowercase and spacing membership for every code point. The source oracle does not call either compiled binary-search implementation. |
+| `unicode-constant-backing` | Same `std::pair` type, public `extern const` list, private backing list, literals and reader on both arms. Only the backing qualifier changes from `const` to `constexpr`. | Uses the same independent ordered-field and expanded-code-point oracle as `unicode`. This separates required constant evaluation from a change of row type or the addition of a private backing list. |
 | `onnx` | Chained literal registrations vs. a descriptor table and one insertion loop in `ONNXImporter2`. | Same case-sensitive `std::map`, aliases, overwrite order and invoked handler for every key. Only the literal prefix of the AI domain is reduced; the dynamic simple-layer loop is outside the fixture. |
 | `broadcast` | Collapse dimensions and byte strides inside each typed functor instantiation vs. sharing the same pinned statements in a non-template helper. | Every coordinate's two input offsets and output offset are compared with the original uncollapsed layouts, including contiguous, zero-stride, padded and singleton cases. A typed scalar probe keeps distinct instantiations; it is not the full numeric kernel. |
 | `tflite` | Literal `TFLiteImporter` registrations vs. a descriptor table and loop. | Retains the different handler signature, static table, early return and by-value result. The reader invokes the key-to-handler mapping on two calls. A stub reports handler identity; it does not parse a model. |
@@ -44,7 +45,7 @@ call "%NATIVE_VS%\Common7\Tools\VsDevCmd.bat" -no_logo -host_arch=arm64 -arch=ar
 pwsh -NoProfile
 ```
 
-In that PowerShell, from the copied package, check all six cases before timing:
+In that PowerShell, from the copied package, check every case before timing:
 
 ```powershell
 .\Test-NativeSmoke.ps1 -ExpectedArchitecture arm64 -OpenCvRepository C:\ado\opencv -WorkDirectory C:\work\arm64-smoke-01

@@ -1,7 +1,7 @@
 #Requires -Version 7.2
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('unicode','unicode-maps','onnx','broadcast','tflite','resize-block')][string]$Case,
+    [Parameter(Mandatory)][ValidateSet('unicode','unicode-maps','unicode-constant-backing','onnx','broadcast','tflite','resize-block')][string]$Case,
     [Parameter(Mandatory)][string]$OpenCvRepository,
     [Parameter(Mandatory)][string]$OutputDirectory
 )
@@ -13,6 +13,7 @@ $paths = @{
     broadcast='modules/dnn/src/layers/nary_eltwise_layers.cpp'; tflite='modules/dnn/src/tflite/tflite_importer.cpp'
     'resize-block'='modules/dnn/src/layers/resize2_layer.cpp'
     'unicode-maps'='modules/dnn/src/tokenizer/unicode-data.cpp'
+    'unicode-constant-backing'='modules/dnn/src/tokenizer/unicode-data.cpp'
 }
 $case = $Case.ToLowerInvariant()
 $repo = (Resolve-Path -LiteralPath $OpenCvRepository).Path
@@ -28,6 +29,7 @@ $lines = @(git -C $repo --no-pager show $object)
 if ($LASTEXITCODE -ne 0) { throw "Cannot read pinned source: $object" }
 $spec = switch ($case) {
     'unicode' { & (Join-Path $PSScriptRoot 'cases\Unicode.ps1') -Lines $lines }
+    'unicode-constant-backing' { & (Join-Path $PSScriptRoot 'cases\Unicode.ps1') -Lines $lines -ConstantBacking }
     'unicode-maps' { & (Join-Path $PSScriptRoot 'cases\UnicodeMaps.ps1') -Lines $lines }
     'broadcast' { & (Join-Path $PSScriptRoot 'cases\Broadcast.ps1') -Lines $lines }
     'resize-block' { & (Join-Path $PSScriptRoot 'cases\ResizeBlock.ps1') -Lines $lines }

@@ -23,7 +23,7 @@ if (Test-Path -LiteralPath $work) { throw 'WorkDirectory must be new.' }
 $null=New-Item -ItemType Directory -Path $work
 $flags=@('/nologo','/std:c++17','/MD','/O2','/Ob2','/Oi','/GR','/EHa','/fp:precise','/bigobj','/FS','/DNDEBUG')
 if ($arch -eq 'arm64') { $flags+='/D_ARM64_DISTINCT_NEON_TYPES' }
-$fixtures='unicode','unicode-maps','onnx','tflite','broadcast','resize-block'
+$fixtures='unicode','unicode-maps','unicode-constant-backing','onnx','tflite','broadcast','resize-block'
 $receipt=[ordered]@{status='incomplete';scope='functional smoke only; no timing';architecture=$arch
     compilerVersion=(Get-Item -LiteralPath $tools.Compiler).VersionInfo.FileVersion;cases=@()}
 try {

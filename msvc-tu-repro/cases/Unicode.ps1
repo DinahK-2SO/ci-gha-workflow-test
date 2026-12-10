@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][AllowEmptyString()][string[]]$Lines)
+param([Parameter(Mandatory)][AllowEmptyString()][string[]]$Lines, [switch]$ConstantBacking)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $head = @($Lines | Select-String -CaseSensitive -Pattern '^const std::initializer_list<std::pair<uint32_t,\s*uint16_t>> unicode_ranges_flags\s*=\s*\{')
@@ -52,7 +52,17 @@ try {
     }
     $w.Write($expanded); $w.Flush(); $expected=$mem.ToArray()
 } finally { $w.Dispose(); $mem.Dispose() }
-[pscustomobject]@{HeaderA=$header.Replace('@ENTRY@','using Row = std::pair<std::uint32_t, std::uint16_t>;')
-    HeaderB=$header.Replace('@ENTRY@','struct Row { std::uint32_t first; std::uint16_t second; };')
-    SourceA=$source; SourceB=$source; Check=$check; Expected=$expected; Units=$starts.Count
+$pairHeader=$header.Replace('@ENTRY@','using Row = std::pair<std::uint32_t, std::uint16_t>;')
+$headerB=$header.Replace('@ENTRY@','struct Row { std::uint32_t first; std::uint16_t second; };')
+$sourceA=$source
+$sourceB=$source
+if ($ConstantBacking) {
+    $headerB=$pairHeader
+    $backing=$source.Replace('const std::initializer_list<Row> table =','static @QUALIFIER@ std::initializer_list<Row> backing =')+
+        [char]10+'const std::initializer_list<Row> table = backing;'
+    $sourceA=$backing.Replace('@QUALIFIER@','const')
+    $sourceB=$backing.Replace('@QUALIFIER@','constexpr')
+}
+[pscustomobject]@{HeaderA=$pairHeader; HeaderB=$headerB
+    SourceA=$sourceA; SourceB=$sourceB; Check=$check; Expected=$expected; Units=$starts.Count
     Explanation='All ordered start/flag pairs including sentinel, then all expanded base flags; little-endian fields, no struct padding.'}

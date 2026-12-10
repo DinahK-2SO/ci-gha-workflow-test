@@ -40,7 +40,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           git -C $src -c core.longpaths=true checkout --quiet --detach $pch
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Compile and run both variants of all six cases (no timing)
+      - name: Check standalone and product inputs with native ARM64 tools (no timing)
         shell: cmd
         run: |
           @"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath > "%RUNNER_TEMP%\msvc-fixture-vs.txt"
