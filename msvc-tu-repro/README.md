@@ -145,6 +145,18 @@ both variants of all six standalone cases compiled, linked and matched their
 expected output. No time comparison was taken. The aligned full-build result
 reported on December 10 remains **x64 only**.
 
+## Native libpng architecture check
+
+Copy this whole **msvc-tu-repro** folder. In a native Windows x64 or ARM64 VS
+developer shell, run `.\full-tu\Test-PngNative.ps1 -OpenCvRepository C:\src\opencv -WorkDirectory C:\scratch\png-native`
+with PowerShell 7.2+, Git, CMake, the Windows SDK and VS 2022/2026 C++ tools.
+Provide a clean local OpenCV checkout at **8b5e51541d6ae89aa8a122558d86cec67301eeca**;
+allow OpenCV's normal configure-time downloads or supply its populated download cache.
+The new work directory keeps configuration/build logs and release objects. The
+test builds the real libpng project and verifies that the three ARM inputs emit
+their NEON functions on ARM64 and are absent on x64. A shared reader function
+is a positive control on either architecture. No benchmark or lab job is run.
+
 ## Separate full-TU input: rotary embedding
 
 [`full-tu/rotary-direct-intrinsics.patch`](full-tu/rotary-direct-intrinsics.patch) changes one include in `modules/dnn/src/layers/rotary_embedding_layer.cpp`: use the core SIMD interface directly instead of including the private GEMM header that also brings it in. Keep `softmax.hpp`, `shape_utils.hpp` and all scalar/SIMD code unchanged. This is a patch input for the **real** TU, not a standalone case. Relative includes, generated OpenCV headers and target flags must come from an actual matching configured build. Do not time a relocated source or substitute the IPPE profile's pins/options. Compare the same source location in two disposable checkouts of the pinned baseline, verify the scalar and SIMD rotary outputs, and qualify any result on the actual product revision.

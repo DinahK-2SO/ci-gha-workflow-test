@@ -56,4 +56,8 @@ jobs:
           @pwsh -NoLogo -NoProfile -File "%GITHUB_WORKSPACE%\msvc-tu-repro\Test-NativeSmoke.ps1" -ExpectedArchitecture arm64 -OpenCvRepository "%RUNNER_TEMP%\ocv" -WorkDirectory "%RUNNER_TEMP%\msvc-fixture-smoke"
           @if errorlevel 1 exit /b 1
           @pwsh -NoLogo -NoProfile -File "%GITHUB_WORKSPACE%\msvc-tu-repro\full-tu\Test-WorldPchSmoke.ps1" -ExpectedArchitecture arm64 -OpenCvRepository "%RUNNER_TEMP%\ocv" -WorkDirectory "%RUNNER_TEMP%\pch"
+          @if errorlevel 1 exit /b 1
+          @git -C "%RUNNER_TEMP%\ocv" -c core.longpaths=true worktree add --quiet --detach "%RUNNER_TEMP%\png-input" 8b5e51541d6ae89aa8a122558d86cec67301eeca
+          @if errorlevel 1 exit /b 1
+          @pwsh -NoLogo -NoProfile -File "%GITHUB_WORKSPACE%\msvc-tu-repro\full-tu\Test-PngNative.ps1" -ExpectedArchitecture arm64 -OpenCvRepository "%RUNNER_TEMP%\png-input" -WorkDirectory "%RUNNER_TEMP%\png-smoke"
           @exit /b %errorlevel%
