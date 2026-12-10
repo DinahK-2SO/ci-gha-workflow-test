@@ -16,14 +16,15 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-$arch=[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
-if (!$IsWindows -or $arch -notin 'x64','arm64' -or $env:VSCMD_ARG_HOST_ARCH -ne $arch -or $env:VSCMD_ARG_TGT_ARCH -ne $arch) {
-    throw 'Use the same native MSVC developer environment as the original Release build.'
-}
+Import-Module (Join-Path $PSScriptRoot '..\NativeToolchain.psm1')
+$tools=Get-FixtureToolchain
+$arch=$tools.Architecture
 foreach ($key in 'CL','_CL_') { if ([Environment]::GetEnvironmentVariable($key)) { throw "Ambient override: $key." } }
-$cl=(Get-Command cl.exe -CommandType Application|Select-Object -First 1).Source
+$cl=$tools.Compiler
 $src=(Resolve-Path -LiteralPath $SourceDirectory).Path
 $build=(Resolve-Path -LiteralPath $BuildDirectory).Path
+$platform=@(Select-String -LiteralPath (Join-Path $build 'CMakeCache.txt') -Pattern '^CMAKE_GENERATOR_PLATFORM:[^=]*=([^,]+)(?:,.*)?$')
+if ($platform.Count -ne 1 -or $platform[0].Matches[0].Groups[1].Value -ne $arch) { throw "Expected a native $arch Visual Studio build cache." }
 $out=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ResultsDirectory)
 if ($ExpectedCommit -notmatch '^[0-9a-f]{40}$' -or (git -C $src rev-parse HEAD) -cne $ExpectedCommit -or @(git -C $src status --porcelain).Count) { throw 'Expected a clean checkout at the exact candidate pin.' }
 foreach ($root in $src,$build,$PSScriptRoot) {

@@ -1,4 +1,9 @@
-# Native MSVC translation-unit A/B fixtures
+# Native Windows MSVC translation-unit A/B fixtures (x64 and ARM64)
+
+**Measurement scope:** the December 9-10 local optimization results were measured
+on **native Windows x64**. Native ARM64 is a separate execution target, not a
+performance conclusion. Run both arms on the same host; never use an x64 result
+as an ARM64 baseline.
 
 Copy **this entire `msvc-tu-repro` folder** to a local disk. Each selector prepares an independent A/B; none uses HOBL, a notes checkout or a sibling test package. The test compares two representations of selected work from [OpenCV 5.x at `8b5e515`](https://github.com/opencv/opencv/tree/8b5e51541d6ae89aa8a122558d86cec67301eeca). It does not time the complete OpenCV file or build.
 
@@ -27,6 +32,31 @@ For `resize-block`, run `.\Test-ResizePreparation.ps1 -PreparedDirectory <newly 
 ## Measure on a build-authorized machine
 
 Use an idle native Windows x64/x64 or ARM64/ARM64 MSVC developer environment with the C++ toolset and Windows SDK on `PATH`, `INCLUDE` and `LIB`. Use ARM64 to qualify an ARM64 hypothesis. Do not mix host/target architectures, compare different toolsets as if they were repeats, or run this on a shared busy machine.
+
+On Windows ARM64, install the **native ARM64 MSVC C++ tools** and Windows SDK.
+For the VS 2022 investigation, start in an interactive **Command Prompt** and
+initialize the native developer environment (use the corresponding `x64`
+arguments and native component on an x64 machine):
+
+```bat
+for /f "usebackq delims=" %i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -version "[17.0,18.0)" -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath`) do set "NATIVE_VS=%i"
+call "%NATIVE_VS%\Common7\Tools\VsDevCmd.bat" -no_logo -host_arch=arm64 -arch=arm64
+pwsh -NoProfile
+```
+
+In that PowerShell, from the copied package, check all six cases before timing:
+
+```powershell
+.\Test-NativeSmoke.ps1 -ExpectedArchitecture arm64 -OpenCvRepository C:\ado\opencv -WorkDirectory C:\work\arm64-smoke-01
+```
+
+The smoke check is untimed. It compiles, links and runs both variants, verifies
+the machine type of every executable and compares the output to the pinned
+oracle. It writes `smoke.json` in the new work directory. All timing entry
+points derive the native architecture from Windows and reject cross-host or
+cross-target MSVC tools. The PCH batch additionally requires an existing
+Visual Studio build configured for that same platform (e.g. `-A ARM64`).
+The standalone fixtures add the archived MSVC NEON define only on ARM64.
 
 ```powershell
 .\Run-Comparison.ps1 -PreparedDirectory C:\work\onnx-input-01 -ResultsDirectory C:\work\onnx-result-01

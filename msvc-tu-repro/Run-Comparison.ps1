@@ -20,17 +20,15 @@ if ($manifest.files.Count -ne $names.Count) { throw 'Incorrect prepared file set
 foreach ($n in $names) {
     if (!$manifest.files.Contains($n) -or (Get-FileHash -LiteralPath (Join-Path $src $n)).Hash -ne $manifest.files[$n]) { throw "Prepared input mismatch: $n" }
 }
-$arch=[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
-if (!$IsWindows -or $arch -notin 'x64','arm64' -or $env:VSCMD_ARG_HOST_ARCH -ne $arch -or $env:VSCMD_ARG_TGT_ARCH -ne $arch) {
-    throw 'Use an initialized native x64/x64 or ARM64/ARM64 MSVC developer environment.'
-}
+Import-Module (Join-Path $PSScriptRoot 'NativeToolchain.psm1')
+$tools=Get-FixtureToolchain
+$arch=$tools.Architecture
 foreach ($n in 'CL','_CL_','LINK','_LINK_') {
     if ([Environment]::GetEnvironmentVariable($n)) { throw "Unexpected option override: $n" }
 }
 if (Get-Process -Name cl,clang-cl,msbuild -ErrorAction SilentlyContinue) { throw 'Another build is active. Use an idle machine; do not terminate other users processes.' }
-$cl=(Get-Command cl.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
-$link=(Get-Command link.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
-if ((Split-Path -Parent $cl) -ne (Split-Path -Parent $link)) { throw 'Compiler and linker are not from the same toolset directory.' }
+$cl=$tools.Compiler
+$link=$tools.Linker
 $flags=@('/nologo','/c','/std:c++17','/MD','/O2','/Ob2','/Oi','/GR','/EHa','/fp:precise','/bigobj','/FS','/DNDEBUG')
 if ($arch -eq 'arm64') { $flags+='/D_ARM64_DISTINCT_NEON_TYPES' }
 $null=New-Item -ItemType Directory -Path $out
@@ -63,6 +61,7 @@ function Invoke-Trial($Variant,$Block,$Position,$Warmup) {
     $file=Join-Path $src "$Variant\case.cpp"
     $elapsed=Invoke-Tool $cl ($flags+@('/Focase.obj',$file)) $dir (Join-Path $dir 'compile.log')
     $null=Invoke-Tool $link @('/NOLOGO','/INCREMENTAL:NO','/SUBSYSTEM:CONSOLE','/OUT:check.exe','case.obj',(Join-Path $out "check-$Variant.obj")) $dir (Join-Path $dir 'link.log')
+    Assert-FixtureImage (Join-Path $dir 'check.exe') $arch
     $actual=Join-Path $dir 'actual.bin'
     $null=Invoke-Tool (Join-Path $dir 'check.exe') @($actual) $dir (Join-Path $dir 'check.log')
     if ((Get-FileHash -LiteralPath $actual).Hash -ne $manifest.files['expected.bin']) { throw "Incorrect compiled output: $id" }

@@ -1,0 +1,50 @@
+name: MSVC fixtures - native Windows ARM64 smoke
+
+on:
+  push:
+    branches: [investigation/msvc-tu-repro-20261209]
+    paths:
+      - 'msvc-tu-repro/**'
+      - '.github/workflows/msvc-tu-native-arm64.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-arm64:
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch the pinned public OpenCV fixture inputs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = Join-Path $env:RUNNER_TEMP 'opencv-fixture-source'
+          $pin = '8b5e51541d6ae89aa8a122558d86cec67301eeca'
+          git init --quiet $src
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C $src remote add origin https://github.com/opencv/opencv.git
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C $src -c protocol.version=2 fetch --quiet --depth=1 --filter=blob:none origin $pin
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $got = git -C $src rev-parse --verify 'FETCH_HEAD^{commit}'
+          if ($LASTEXITCODE -or $got -cne $pin) { throw 'Unexpected OpenCV revision.' }
+      - name: Compile and run both variants of all six cases (no timing)
+        shell: cmd
+        run: |
+          @"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath > "%RUNNER_TEMP%\msvc-fixture-vs.txt"
+          @if errorlevel 1 exit /b 1
+          @set "ARM_VS="
+          @set /p ARM_VS=<"%RUNNER_TEMP%\msvc-fixture-vs.txt"
+          @if not defined ARM_VS (
+            echo Native ARM64 C++ tools were not found on this runner.
+            exit /b 1
+          )
+          @call "%ARM_VS%\Common7\Tools\VsDevCmd.bat" -no_logo -host_arch=arm64 -arch=arm64
+          @if errorlevel 1 exit /b 1
+          @pwsh -NoLogo -NoProfile -File "%GITHUB_WORKSPACE%\msvc-tu-repro\Test-NativeSmoke.ps1" -ExpectedArchitecture arm64 -OpenCvRepository "%RUNNER_TEMP%\opencv-fixture-source" -WorkDirectory "%RUNNER_TEMP%\msvc-fixture-smoke"
+          @exit /b %errorlevel%
