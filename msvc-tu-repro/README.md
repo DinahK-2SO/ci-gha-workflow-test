@@ -146,6 +146,24 @@ both variants of all six standalone cases compiled, linked and matched their
 expected output. No time comparison was taken. The aligned full-build result
 reported on December 10 remains **x64 only**.
 
+## Static-initialization form controls
+
+Copy the entire `msvc-tu-repro` folder. From PowerShell 7.2+ in a native
+x64 or ARM64 VS developer shell, run
+`.\static-init\Test-InitializerForms.ps1 -WorkDirectory C:\scratch\init-forms`.
+This synthetic test requires only the native C++ toolset and Windows SDK:
+no OpenCV checkout, downloads, HOBL, or lab job. Optionally select table
+lengths with `-RowCounts 1,32,256`. The work directory must be new.
+
+The producer and reader compile separately. The reader checks every field
+and the number/order of observable runtime calls. `forms.json` distinguishes
+accepted programs and required-constant-initialization diagnostics, and
+counts COFF startup relocations in the producer, not in the CRT or reader.
+An array with a runtime call must be rejected when constant initialization
+is mandatory. A registered startup routine by itself says nothing about
+how expensive it is or whether it fills the elements. This is not a timing
+benchmark; keep receipts local.
+
 ## Native libpng architecture check
 
 Copy this whole **msvc-tu-repro** folder. In a native Windows x64 or ARM64 VS
