@@ -146,6 +146,24 @@ both variants of all six standalone cases compiled, linked and matched their
 expected output. No time comparison was taken. The aligned full-build result
 reported on December 10 remains **x64 only**.
 
+## Warm DLL load quality control
+
+For a separate **runtime** quality screen of two already-built, trusted
+native `unicode-data.cpp` objects with the same public table types, use
+`.\full-tu\Measure-UnicodeLoadWindow.ps1 -OpenCvRepository C:\src\opencv -StockObject C:\work\a.obj -CandidateObject C:\work\b.obj -WorkDirectory C:\work\load-01`.
+Copy the whole `msvc-tu-repro` folder. Use a native x64 or ARM64 VS developer
+shell with the matching C++ runtime, Windows SDK, Git, PowerShell 7.2+, and a
+clean matching OpenCV header checkout containing the pinned fixture inputs.
+No downloads are required with those Git objects cached. The test links two
+private DLLs, copies the stock DLL for an unchanged control, and checks all
+three against a digest derived from both independent source oracles. It times
+**warm DLL load through CRT initialization**, excluding digest calculation
+and unload. Paths and order are controlled; this is neither a cold process
+launch nor OpenCV inference or a whole-product guarantee. Keep `windows.csv`
+and `run.json` private; do not run timed trials in public CI.
+`-SmokeOnly` loads, checks and unloads each of the three locally built DLLs
+once, without a clock or a timing CSV.
+
 ## Static-initialization form controls
 
 Copy the entire `msvc-tu-repro` folder. From PowerShell 7.2+ in a native
