@@ -146,6 +146,24 @@ both variants of all six standalone cases compiled, linked and matched their
 expected output. No time comparison was taken. The aligned full-build result
 reported on December 10 remains **x64 only**.
 
+## Installed tokenizer correctness
+
+For an **installed-product** correctness check, copy this whole `msvc-tu-repro`
+folder and run `.\full-tu\Test-InstalledTokenizer.ps1` from a native x64 or
+ARM64 VS developer shell with PowerShell 7.2+, Git, the C++ toolset and SDK.
+Supply `-InstalledHeaders` (installed `include` directory), `-ImportLibrary`,
+one or more `-ProductDll` paths with that same world-library name,
+`-ExtraRepository` and a new private `-WorkDirectory`. The matching installed
+product must expose the public `cv::dnn::Tokenizer` API. The checker verifies
+which DLL the client actually imported on every run. Use a clean
+[opencv_extra input revision](https://github.com/opencv/opencv_extra/tree/66eaaea4855a5c4bfa9365c650d0470ba542a6da/testdata/dnn/llm):
+cache the GPT-2 and uncased BERT model directories locally before disconnecting.
+The test uses the published GPT-2 reference token IDs and well-formed BERT
+case, accent and whitespace inputs whose expected words map to pinned
+vocabulary IDs. It checks normalized decoded text on the BERT cases. No
+HOBL, downloads, timing or changes to the installed product are required.
+`run.json` records the product identities and check receipts.
+
 ## Warm DLL load quality control
 
 For a separate **runtime** quality screen of two already-built, trusted
