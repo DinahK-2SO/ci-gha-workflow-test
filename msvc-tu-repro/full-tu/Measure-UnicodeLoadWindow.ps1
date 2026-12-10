@@ -6,10 +6,12 @@ param(
     [Parameter(Mandatory)][string]$CandidateObject,
     [Parameter(Mandatory)][string]$WorkDirectory,
     [ValidateRange(4,1000)][int]$Blocks=96,
-    [switch]$SmokeOnly
+    [switch]$SmokeOnly,
+    [switch]$CrtWindow
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+if ($SmokeOnly -and $CrtWindow) { throw 'SmokeOnly does not take performance measurements.' }
 $package=Split-Path -Parent $PSScriptRoot
 Import-Module (Join-Path $package NativeToolchain.psm1)
 $tools=Get-FixtureToolchain
@@ -50,19 +52,34 @@ foreach ($manifest in $range,$maps) {
         }
     } finally { $r.Dispose() }
 }
-$meta=[ordered]@{status='incomplete';architecture=$tools.Architecture;headerCommit=$pin;smokeOnly=[bool]$SmokeOnly;expectedDigest=$hash
+$meta=[ordered]@{status='incomplete';architecture=$tools.Architecture;headerCommit=$pin;smokeOnly=[bool]$SmokeOnly;crtWindow=[bool]$CrtWindow;expectedDigest=$hash
     compiler=(Get-Item $tools.Compiler).VersionInfo.FileVersion; stockSHA256=(Get-FileHash $objects[0]).Hash;candidateSHA256=(Get-FileHash $objects[1]).Hash}
 Push-Location -LiteralPath $work
 try {
     $flags=@('/nologo','/std:c++17','/MD','/O2','/EHsc')
     & $tools.Compiler @flags /c /Fodigest.obj ("/I"+(Join-Path $src 'modules\dnn\src\tokenizer')) (Join-Path $PSScriptRoot unicode-load-digest.cpp) *> digest.log
     if ($LASTEXITCODE) { throw "Digest compilation failed: $work\digest.log" }
+    if ($CrtWindow) {
+        & $tools.Compiler @flags /c /Focrt-window.obj (Join-Path $PSScriptRoot unicode-crt-window.cpp) *> crt-window.log
+        if ($LASTEXITCODE) { throw "CRT marker compilation failed: $work\crt-window.log" }
+    }
     foreach($i in 0,1){
         $name=@('stock','candidate')[$i]
         $null=New-Item -ItemType Directory -Path $name
-        & $tools.Linker /nologo /dll /incremental:no ("/out:$name\unicode-quality.dll") ("/implib:$name\digest.lib") digest.obj $objects[$i] *> "$name\link.log"
+        $extra=if ($CrtWindow) {@('crt-window.obj',"/map:$name\layout.map")} else {@()}
+        & $tools.Linker /nologo /dll /incremental:no ("/out:$name\unicode-quality.dll") ("/implib:$name\digest.lib") digest.obj $objects[$i] @extra *> "$name\link.log"
         if ($LASTEXITCODE) { throw "Test DLL link failed: $work\$name\link.log" }
         Assert-FixtureMachine (Join-Path $work "$name\unicode-quality.dll") $tools.Architecture
+        if ($CrtWindow) {
+            $map=Get-Content -Raw -LiteralPath "$name\layout.map"
+            $addr=@{}
+            foreach ($group in 'XCL','XCU') {
+                $cap=[regex]::Matches($map,'(?im)^\s*([\da-f]+):([\da-f]+)\s+([\da-f]+)H\s+\.CRT\$'+$group+'\s+DATA\b')
+                if ($cap.Count -ne 1) { throw "No unique CRT $group segment in $name map." }
+                $addr[$group]=@(foreach($g in 1,2,3){[Convert]::ToInt64($cap[0].Groups[$g].Value,16)})
+            }
+            if ($addr.XCL[0] -ne $addr.XCU[0] -or !$addr.XCL[2] -or !$addr.XCU[2] -or $addr.XCL[1]+$addr.XCL[2] -gt $addr.XCU[1]) { throw "Unverified startup marker ordering in $name." }
+        }
     }
     $null=New-Item -ItemType Directory -Path repeat
     Copy-Item -LiteralPath 'stock\unicode-quality.dll' -Destination 'repeat\unicode-quality.dll'
@@ -71,7 +88,11 @@ try {
     if ($LASTEXITCODE) { throw "Test host build failed: $work\host.log" }
     Assert-FixtureMachine (Join-Path $work window.exe) $tools.Architecture
     if ($SmokeOnly) { & .\window.exe --smoke $hash }
-    else { $meta.blocks=$Blocks; & .\window.exe $Blocks $hash > windows.csv }
+    else {
+        $meta.blocks=$Blocks
+        if ($CrtWindow) { & .\window.exe $Blocks $hash --crt-window > windows.csv }
+        else { & .\window.exe $Blocks $hash > windows.csv }
+    }
     if ($LASTEXITCODE) { throw "Load, digest, or unload failed (exit $LASTEXITCODE)." }
     $meta.status='complete'
 } finally {

@@ -163,6 +163,13 @@ launch nor OpenCV inference or a whole-product guarantee. Keep `windows.csv`
 and `run.json` private; do not run timed trials in public CI.
 `-SmokeOnly` loads, checks and unloads each of the three locally built DLLs
 once, without a clock or a timing CSV.
+For a narrower private measurement, `-CrtWindow` adds the same test-only
+library-initialization marker to both DLLs. The driver verifies its placement
+before the producer's startup entries using the link maps. `crt_ticks` runs
+from that marker to user `DllMain` process attach; it includes all remaining
+initializers in this small DLL, not just the changed tables. It excludes most
+loader work and must fit inside the simultaneously recorded load window.
+Repeat with object roles reversed and inspect both unchanged-copy contrasts.
 
 ## Static-initialization form controls
 

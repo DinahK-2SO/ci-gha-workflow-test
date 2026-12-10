@@ -65,5 +65,7 @@ jobs:
           @if errorlevel 1 exit /b 1
           @cl /nologo /std:c++17 /MD /O2 /EHsc /c /Fo"%RUNNER_TEMP%\load-table.obj" "%RUNNER_TEMP%\png-input\modules\dnn\src\tokenizer\unicode-data.cpp" > "%RUNNER_TEMP%\load-table-compile.log" 2>&1
           @if errorlevel 1 exit /b 1
+          @cl /nologo /std:c++17 /MD /O2 /EHsc /c /Fo"%RUNNER_TEMP%\crt-window.obj" "%GITHUB_WORKSPACE%\msvc-tu-repro\full-tu\unicode-crt-window.cpp" > "%RUNNER_TEMP%\crt-marker-compile.log" 2>&1
+          @if errorlevel 1 exit /b 1
           @pwsh -NoLogo -NoProfile -File "%GITHUB_WORKSPACE%\msvc-tu-repro\full-tu\Measure-UnicodeLoadWindow.ps1" -OpenCvRepository "%RUNNER_TEMP%\png-input" -StockObject "%RUNNER_TEMP%\load-table.obj" -CandidateObject "%RUNNER_TEMP%\load-table.obj" -WorkDirectory "%RUNNER_TEMP%\unicode-load-smoke" -SmokeOnly
           @exit /b %errorlevel%
