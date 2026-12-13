@@ -104,3 +104,40 @@ Cleaning, installation and running the version utility and both samples with
 inventories to the pinned project's rules; successful help checks establish
 loading/argument processing, not equivalence of detector outputs. Do not equate
 a changed event position or a shorter post-link tail with a full-build saving.
+
+## Isolate the private world PCH (native Windows x64)
+
+Use a separate, clean checkout of fork commit [`fed20f6`](https://github.com/DinahK-2SO/opencv/commit/fed20f60e9b4953834ae35f9bf98325401c4d01b)
+for **both** arms. Use the complete two-sample example's VS 2022 configure
+options and prerequisites above, but **do not use `TwoSamplePilot.cmake`**.
+Add `-DENABLE_PRECOMPILED_HEADERS=ON` to both. On A only, pass
+`-DCMAKE_PROJECT_INCLUDE=<absolute forward-slash path to WorldPchOff.cmake>`.
+B takes the normal published source behavior. The off control changes only
+the world target's `DISABLE_PRECOMPILE_HEADERS` property, not the global option.
+The source checkout must contain the same Unicode and importer code throughout.
+Use separate, disposable build trees; do not time the configure step.
+
+```powershell
+.\Test-WorldPchGraph.ps1 -Off $A -On $B
+# Use identical native tools, job budget and a new output directory for each run.
+.\Measure-PilotBuild.ps1 -BuildDirectory $A -OutputDirectory "$work\warm-A" -CMake $cmake -MSBuild $msbuild -Jobs 8 -WorldPch Off
+.\Measure-PilotBuild.ps1 -BuildDirectory $B -OutputDirectory "$work\warm-B" -CMake $cmake -MSBuild $msbuild -Jobs 8 -WorldPch On
+```
+
+Exclude both warmups; run A,B,A,A,B,A for scoring. The runner rejects residual
+world PCH files after clean and verifies create/use switches in real Release
+compiler tracking and a new, nonempty PCH in B only. Counts are tracking-file
+command rows, not process counts. Keep wall times, host data and binary logs
+in approved storage. Require both A-minus-B contrasts to exceed the unchanged
+A/A absolute difference before attributing a clean-build improvement.
+
+For a fixed-client check use the [axis-0 L2 ONNX fixture at opencv_extra `422c7cb`](https://github.com/opencv/opencv_extra/blob/422c7cb050448843e8975d2bb1c7f6300ead46f7/testdata/dnn/onnx/conformance/node/test_l2normalization_axis_0/model.onnx).
+In a native VS developer PowerShell compile against the first install, then reuse
+the identical executable. Do not place a world DLL beside it. The client checks
+the actual DLL path, all pixels of a lossless PNG round trip with a known
+geometric transform, and every element of the normalized tensor.
+
+```powershell
+.\Test-WorldProduct.ps1 -Install "$work\warm-A\install" -Model $onnx -Client "$work\world-check.exe" -Compile
+.\Test-WorldProduct.ps1 -Install "$work\warm-B\install" -Model $onnx -Client "$work\world-check.exe"
+```
