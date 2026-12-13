@@ -1,0 +1,6 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Target Name="ObserveCiDelivery" BeforeTargets="ClCompile">
+    <WriteLinesToFile File="$(ProjectDir)$(MSBuildProjectName).delivery.txt" Overwrite="true"
+      Lines="$(Platform)|$(Configuration)|$(MultiProcCL)|$(MultiProcMaxCount)|$(EnforceProcessCountAcrossBuilds)|$(EnableClServerMode)" />
+  </Target>
+</Project>

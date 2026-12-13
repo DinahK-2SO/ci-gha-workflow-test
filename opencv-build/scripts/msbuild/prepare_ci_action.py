@@ -9,7 +9,7 @@ import yaml
 from ci_action_trial import assert_checkout, build_step_inputs
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description="Extract the pinned CI build step without executing it")
     parser.add_argument("--ci-root", type=Path, required=True)
     parser.add_argument("--ci-commit", required=True)
@@ -22,7 +22,7 @@ def main():
                            help="Extract an unchanged baseline/fixed commit, with no public test inputs")
     selection.add_argument("--shared-cap", choices=("false", "true"),
                            help="Historical opt-in replay only")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.independent_case and args.condition != "baseline":
         parser.error("An independent case uses the baseline execution slot")
     actual = assert_checkout(args.ci_root, args.ci_commit)

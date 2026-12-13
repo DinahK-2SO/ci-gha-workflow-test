@@ -6,6 +6,39 @@ commands below from inside the copy; no parent checkout or sibling test
 package is needed. On a fresh machine, missing sources and dependencies
 still require network access.
 
+## Replay CI generator selection and native budget forwarding
+
+`ci-delivery/replay.py` is a separate **correctness** check. It uses this
+folder's existing pinned-action extractor, not a rewritten build script. Copy
+the whole `opencv-build` folder. Prerequisites: Windows x64, Git Bash, PowerShell
+7, Python 3.9+ with PyYAML, native Visual Studio 2019 (x64 and Win32) and 2022
+(x64) C++ tools/SDK, CMake with both VS generators, and Ninja. Start in an
+x64 VS developer shell so Ninja can find `cl.exe`, the linker and SDK. No CI
+runner, sccache server, OpenCV checkout or data downloads are needed once the
+following public Git objects and local tools are available.
+
+Provide two clean `opencv/ci-gha-workflow` worktrees: unmodified main
+`afa917aafe3f8f8ac90692c6f32ca7c803e3c9af` and merge preview
+`f89005471180ccd28824b27e991dfcdc876926aa` of `opencv/ci-gha-workflow#359`.
+PR merge refs can change; check the **actual SHA** before historical replay.
+From the package root, with `$base`, `$merge`, `$out` (fresh, outside the
+package/inputs), `$cmake`, `$bash`, `$vs19`, `$vs22` and `$ninja` set to paths:
+
+```powershell
+python -B .\ci-delivery\replay.py --base $base --merge $merge --out $out --cmake $cmake --bash $bash --vs2019 $vs19 --vs2022 $vs22 --ninja $ninja
+```
+
+The probe runs the pinned Windows matrix producer with explicit full/fast/delta
+inputs and verifies how its selected generator reaches both action calls. For
+the command checks Git Bash runs the exact extracted build step with Actions'
+`-e -o pipefail` flags against a small native library/executable. It checks
+VS properties in both projects, executes the product, and checks Ninja bypass,
+unset/invalid budgets, a detector-only failure and an actual compiler error
+behind `tee`. All source/build inputs are local. Results, logs and intermediate
+products are under `$out`; `report.json` is written only on successful replay.
+These are not full OpenCV CI, sccache or native ARM64 tests, timing results,
+evidence of machine-wide live process count, or authorization to run workflows.
+
 ## 1. Select the comparison
 
 The checked-in `comparison.json` is ready to run for [opencv/ci-gha-workflow#359](https://github.com/opencv/ci-gha-workflow/pull/359).
