@@ -10,6 +10,7 @@ test you want; none needs the other folders or the repository root.
 | Compile and time the standalone DLS fill | [`dls-repro`](dls-repro/README.md) | `.\Run-DlsComparison.ps1` |
 | Compare warmed DLS runtimes across Windows and WSL toolchains | [`dls-repro`](dls-repro/matrix/README.md) | `.\Run-RuntimeMatrix.ps1` |
 | Check descriptor outputs at two thread settings | [`descriptor-crosscheck`](descriptor-crosscheck/README.md) | Build with CMake, then `.\build\descriptor-crosscheck.exe 20 10` |
+| Observe native project-reference build order | [`msbuild-reference-order`](msbuild-reference-order/README.md) | `.\Run.ps1 -VSRoot <VS installation> -OutputDirectory <fresh path>` |
 
 The full-build launcher and `comparison.json` used to be at the repository
 root. They now live in `opencv-build`; update any saved command or custom
