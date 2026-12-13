@@ -1,0 +1,26 @@
+# Diagnostic CMAKE_PROJECT_INCLUDE for the pinned OpenCV samples/cpp project.
+if(NOT PROJECT_NAME STREQUAL "cpp_samples")
+  return()
+endif()
+
+function(reference_pilot_split_samples)
+  if(NOT MSVC OR NOT CMAKE_GENERATOR MATCHES "^Visual Studio" OR NOT BUILD_SHARED_LIBS OR NOT BUILD_opencv_world)
+    message(FATAL_ERROR "The two-sample control requires a native VS shared/world configuration")
+  endif()
+  foreach(name IN ITEMS example_cpp_detect_blob example_cpp_detect_mser)
+    get_target_property(src ${name} SOURCES)
+    list(LENGTH src count)
+    if(NOT count EQUAL 1 OR NOT src MATCHES "\\.cpp$")
+      message(FATAL_ERROR "Expected a single C++ source for ${name}: ${src}")
+    endif()
+    set(obj "${name}_pilot_obj")
+    add_library(${obj} OBJECT "${src}")
+    # Resolve usage requirements on the original consuming executable. Do not
+    # link the DLL into the object target: that would restore the compile gate.
+    foreach(prop IN ITEMS INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS COMPILE_FEATURES)
+      set_property(TARGET ${obj} PROPERTY ${prop} "$<TARGET_PROPERTY:${name},${prop}>")
+    endforeach()
+    set_property(TARGET ${name} PROPERTY SOURCES "$<TARGET_OBJECTS:${obj}>")
+  endforeach()
+endfunction()
+cmake_language(DEFER CALL reference_pilot_split_samples)

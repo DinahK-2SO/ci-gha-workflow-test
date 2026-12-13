@@ -51,3 +51,56 @@ The check confirms both generated projects reference world, runs **only** their
 library. It creates intermediate outputs in the disposable tree and keeps the
 logs and hashes in the fresh evidence directory. `BuildProjectReferences=false`
 is for this compile-only discriminator, **not** a proposed build configuration.
+
+## Optional complete OpenCV two-sample pilot (native Windows x64)
+
+Use the **same unmodified OpenCV checkout** at `8b5e51541d6ae89aa8a122558d86cec67301eeca`
+and two fresh build trees. Only the candidate gets `TwoSamplePilot.cmake` as a
+`CMAKE_PROJECT_INCLUDE`; the input is never patched. All generated projects
+and executables remain enabled. The external CMake hook changes the ownership
+of the two detector compilation units in the candidate only. It is an experiment,
+not an upstream patch. Use a short local path outside Windows TEMP, a VS 2022
+C++ x64 toolchain/SDK, a CMake 4.x executable supporting the VS 2022 generator
+and the cache/network prerequisites for the selected OpenCV configuration.
+The probe does not change toolchain installation or power settings.
+
+Example setup from the copied package (PowerShell 7.2+, with `$src`, `$work`,
+`$vs`, `$cmake` and `$msbuild` set to the absolute paths for your machine):
+
+```powershell
+$opts = @('-G','Visual Studio 17 2022','-A','x64',"-DCMAKE_GENERATOR_INSTANCE=$vs",
+  '-DBUILD_opencv_world=ON','-DBUILD_EXAMPLES=ON','-DBUILD_opencv_apps=ON',
+  '-DBUILD_TESTS=OFF','-DBUILD_PERF_TESTS=OFF','-DBUILD_JAVA=OFF','-DBUILD_DOCS=OFF',
+  '-DBUILD_opencv_python3=OFF','-DWITH_IPP=OFF','-DWITH_ITT=OFF','-DWITH_OPENCL=OFF',
+  '-DWITH_FFMPEG=OFF','-DWITH_ADE=OFF','-DWITH_EIGEN=OFF','-DWITH_OPENEXR=OFF',
+  '-DWITH_MSMF=OFF','-DWITH_KLEIDICV=OFF','-DWITH_ORBBEC=OFF','-DWITH_GSTREAMER=OFF',
+  '-DWITH_OPENGL=OFF','-DCPU_BASELINE=SSE2','-DCPU_DISPATCH=','-DOPENCV_DOWNLOAD_TRIES_LIST=1')
+$A = Join-Path $work A; $B = Join-Path $work B
+$hook = (Resolve-Path .\TwoSamplePilot.cmake).Path.Replace('\','/')
+& $cmake -S $src -B $A @opts
+if ($LASTEXITCODE) { throw 'Baseline configure failed' }
+& $cmake -S $src -B $B @opts "-DCMAKE_PROJECT_INCLUDE=$hook"
+if ($LASTEXITCODE) { throw 'Candidate configure failed' }
+.\Test-PilotGraph.ps1 -Baseline $A -Candidate $B
+```
+
+Run the following separately on A and B, sequentially, using a distinct fresh
+output directory every time. **The build tree is cleaned on purpose**; never
+use a shared or in-progress build tree. `-Jobs` must be the same throughout.
+
+```powershell
+.\Measure-PilotBuild.ps1 -BuildDirectory $A -OutputDirectory "$work\diag-A" -CMake $cmake -MSBuild $msbuild -Jobs 8 -Diagnostic
+.\Measure-PilotBuild.ps1 -BuildDirectory $B -OutputDirectory "$work\diag-B" -CMake $cmake -MSBuild $msbuild -Jobs 8 -Diagnostic
+```
+
+Check `receipt.json` and `events.tsv`: compilation should finish earlier relative
+to the world link in the candidate, but executable links must remain after it.
+Do not score an incomplete build or an arm without its required products. For
+timing, omit `-Diagnostic`; use both orders and a consecutive unchanged pair
+(A,B,A,A,B,A), with the same host, concurrency and workload. The timer charges
+the serial CMake `ZERO_CHECK` and the complete native Release `ALL_BUILD`.
+Cleaning, installation and running the version utility and both samples with
+`--help` are outside the clock. The runner compares built/installed sample
+inventories to the pinned project's rules; successful help checks establish
+loading/argument processing, not equivalence of detector outputs. Do not equate
+a changed event position or a shorter post-link tail with a full-build saving.
