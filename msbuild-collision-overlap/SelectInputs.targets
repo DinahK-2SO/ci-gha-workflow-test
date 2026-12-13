@@ -1,0 +1,17 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Target Name="SelectDiagnosticInputs" BeforeTargets="ClCompile" Condition="'$(MSBuildProjectName)'=='opencv_world'">
+    <ReadLinesFromFile File="$(ProbeSelection)">
+      <Output TaskParameter="Lines" ItemName="_WantedSource" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <_Discard Include="@(ClCompile)" />
+      <_Discard Remove="@(_WantedSource)" />
+      <ClCompile Remove="@(_Discard)" />
+      <ClCompile Update="@(ClCompile)">
+        <AdditionalOptions>%(ClCompile.AdditionalOptions) /Bt+</AdditionalOptions>
+      </ClCompile>
+    </ItemGroup>
+    <Error Condition="'@(ClCompile->Count())' != '@(_WantedSource->Count())'" Text="Source selection did not match the generated project" />
+    <WriteLinesToFile File="$(ProbeItems)" Lines="@(ClCompile->'%(FullPath)|%(ObjectFileName)|%(PreprocessorDefinitions)')" Overwrite="true" />
+  </Target>
+</Project>
