@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(descriptor_crosscheck LANGUAGES CXX)
+find_package(OpenCV 4.10.0 EXACT REQUIRED COMPONENTS core)
+add_executable(descriptor-crosscheck check.cpp)
+target_compile_features(descriptor-crosscheck PRIVATE cxx_std_17)
+target_link_libraries(descriptor-crosscheck PRIVATE ${OpenCV_LIBS})
