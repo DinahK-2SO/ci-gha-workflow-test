@@ -9,3 +9,13 @@ python .\run.py --output C:\results\new-world-pch-case
 Choose a **new** local result directory outside this folder. Use `--compiler`, `--cmake` and `--ninja` for tool paths if needed. The two Release trees differ only by a target-private C++ PCH. The same STL prefix appears in the source of every worker; a C source, an explicitly opted-out C++ source and the separate client must not inherit it.
 
 The runner requests all worker objects together at a fixed job budget (default four). The default is eight workers; for a scale comparison, set `--workers` to an independently established consumer count **before** timing. It removes only the named objects and generated PCH outputs in its own new trees. Each B trial pays for creation; A has no PCH. It checks Ninja's actual action log and equal non-PCH commands, then links and executes the same reference checks outside the clock. After warmups it rotates AB/AA/BA three times. Both ordered median benefits must exceed the maximum absolute unchanged AA difference. `result.json` and per-trial logs remain in the output directory. This is a paid synthetic batch, not a clean OpenCV build.
+
+## Paid real-source cohort
+
+`real_group.py` is a separate, native-only diagnostic for Windows Ninja/clang-cl. It configures two **new** build trees from the same clean OpenCV Git revision; do not point it at someone else's build outputs. Supply a trusted local manifest with `pin` (full commit) and `included` (unique `source` and SHA-256 `sha256` for every selected C++ file in one directory). Fix the entire list before running. An optional `signature` constrains the normalized non-output compiler flags. The definitions file is a JSON array of your approved CMake `-D...` arguments, including Release, export of compile commands, the exact compiler and Ninja paths, and your world build/dependency options. Cache required third-party inputs ahead of offline runs. An existing approved OpenCV project include is chained, not discarded.
+
+```powershell
+python .\real_group.py --source $opencv --manifest $manifest --definitions $definitions --output $newTree
+```
+
+Only selected world C++ actions may gain the private PCH; every other original compile command must match. In newly created trees the tool prepares dependencies, then rebuilds all listed objects together with a fresh creator and PCH for B. It records exact Ninja actions, native object identities, clocks and AB/BA/AA decisions in `result.json`. This does not link a library, check end-user behavior or time a clean default target. Do those separately for a passing cohort.
