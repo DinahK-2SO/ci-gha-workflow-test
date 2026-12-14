@@ -1,0 +1,9 @@
+#include "stl.hpp"
+
+int worker_@id@(int sample)
+{
+    std::vector<int> v{sample, -@id@, @id@};
+    std::sort(v.begin(), v.end());
+    auto middle = std::make_unique<int>(v[1]);
+    return *middle + static_cast<int>(std::to_string(@id@).size());
+}
