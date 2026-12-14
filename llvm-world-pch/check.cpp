@@ -3,18 +3,25 @@
 #endif
 #include <cstdio>
 
-int worker_1(int), worker_2(int), worker_3(int), worker_4(int);
-int worker_5(int), worker_6(int), worker_7(int), worker_8(int);
+#define WORLD_WORKER(id) int worker_##id(int);
+#include "worker_ids.inc"
+#undef WORLD_WORKER
 extern "C" int c_control(void);
 int bypass_control();
 
 int main()
 {
-    int (*const workers[])(int) = {worker_1, worker_2, worker_3, worker_4,
-                                   worker_5, worker_6, worker_7, worker_8};
-    for (int i = 0; i < 8; ++i) {
+    int (*const workers[])(int) = {
+#define WORLD_WORKER(id) worker_##id,
+#include "worker_ids.inc"
+#undef WORLD_WORKER
+    };
+    const int count = static_cast<int>(sizeof(workers) / sizeof(workers[0]));
+    const int sample = count < 16 ? 16 : count + 1;
+    for (int i = 0; i < count; ++i) {
         const int radius = i + 1;
-        if (workers[i](-16) != 1 - radius || workers[i](0) != 1 || workers[i](16) != 1 + radius) {
+        const int digits = radius < 10 ? 1 : radius < 100 ? 2 : 3;
+        if (workers[i](-sample) != digits - radius || workers[i](0) != digits || workers[i](sample) != digits + radius) {
             std::fprintf(stderr, "Worker %d failed its three reference values\n", radius);
             return 1;
         }
@@ -23,5 +30,5 @@ int main()
         std::fputs("An unaffected control returned the wrong value\n", stderr);
         return 2;
     }
-    std::puts("Eight workers, C and opted-out C++ controls OK");
+    std::printf("%d workers, C and opted-out C++ controls OK\n", count);
 }

@@ -1,4 +1,4 @@
-"""Pay for fresh CMake PCH creation and eight worker objects in each Ninja trial."""
+"""Pay for fresh CMake PCH creation and all selected worker objects in each Ninja trial."""
 
 import argparse
 from collections import Counter
@@ -78,11 +78,8 @@ def without_prefix(args):
     return result, uses
 
 
-def log_rows(log, offset=0):
+def log_rows(log):
     with log.open("rb") as f:
-        if f.seek(0, 2) < offset:
-            raise ValueError("Ninja log shortened during a trial")
-        f.seek(offset)
         rows = [line.decode("utf-8").rstrip("\r\n").split("\t") for line in f if not line.startswith(b"#")]
     if any(len(row) < 5 for row in rows):
         raise ValueError("Incomplete Ninja action row")
@@ -96,12 +93,14 @@ def main():
     p.add_argument("--ninja", default="ninja")
     p.add_argument("--output", required=True, type=Path)
     p.add_argument("--jobs", type=int, default=4)
+    p.add_argument("--workers", type=int, default=8, help="consumer count selected before timing")
     p.add_argument("--blocks", type=int, default=3)
     p.add_argument("--check-only", action="store_true", help="functional and graph controls, no timings")
     a = p.parse_args()
     cc, cm, nj = (shutil.which(v) for v in (a.compiler, a.cmake, a.ninja))
-    if os.name != "nt" or not all((cc, cm, nj)) or not 1 <= a.blocks <= 20 or not 1 <= a.jobs <= 8:
-        p.error("Use a Windows developer shell with clang-cl, CMake, Ninja, 1..8 jobs and 1..20 blocks.")
+    if (os.name != "nt" or not all((cc, cm, nj)) or not 1 <= a.blocks <= 20 or not 1 <= a.jobs <= 8
+            or not 1 <= a.workers <= 256):
+        p.error("Use a Windows developer shell with clang-cl, CMake, Ninja, 1..256 workers, 1..8 jobs and 1..20 blocks.")
     if any(os.getenv(v) for v in ("CL", "_CL_", "LINK", "_LINK_", "CFLAGS", "CXXFLAGS")):
         p.error("Remove ambient compiler/linker flag overrides for this comparison.")
     version = subprocess.check_output([cc, "--version"], text=True).strip()
@@ -125,12 +124,12 @@ def main():
             raise RuntimeError(f"Exit {code}; see {log}")
         return elapsed
 
-    workers = {f"worker_{n}.cpp" for n in range(1, 9)}
+    workers = {f"worker_{n}.cpp" for n in range(1, a.workers + 1)}
     original = workers | {"check.cpp", "bypass.cpp", "c_control.c"}
     receipt = {"status": "incomplete", "native_os": native, "compiler_machine": machine(Path(cc)),
                "compiler": cc, "version": version, "jobs": a.jobs, "check_only": a.check_only,
                "source_sha256": {f.name: sha(f) for f in sorted(src.iterdir()) if f.is_file()},
-               "clock": "wall time of one Ninja request for all eight objects, including required PCH creation",
+               "workers": a.workers, "clock": "wall time of one Ninja request for all workers, including PCH creation",
                "arms": {}, "trials": [], "pairs": []}
 
     def save():
@@ -143,7 +142,7 @@ def main():
         cmd = [cm, "-S", str(src), "-B", str(b), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
                "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "-DCMAKE_C_COMPILER:FILEPATH=" + cc,
                "-DCMAKE_CXX_COMPILER:FILEPATH=" + cc, "-DCMAKE_MAKE_PROGRAM:FILEPATH=" + nj,
-               "-DUSE_WORLD_PCH=" + ("ON" if arm == "B" else "OFF")]
+               "-DUSE_WORLD_PCH=" + ("ON" if arm == "B" else "OFF"), f"-DWORKER_COUNT={a.workers}"]
         invoke(cmd, out / f"{arm}-configure.log", out)
         invoke([nj, "-C", str(b), f"-j{a.jobs}", "world_check"], out / f"{arm}-build.log", out)
         exe = b / "world_check.exe"
@@ -182,7 +181,7 @@ def main():
             raise ValueError("Wrong producer/consumer population")
         rows = [v for v in log_rows(b / ".ninja_log") if Path(v[3]).name.startswith("cmake_pch.")]
         logged = {v[3].replace("\\", "/") for v in rows}
-        if (len(pch_files) != int(arm == "B") or logged != set(creators) | (logged & pch_files)
+        if (len(pch_files) != int(arm == "B") or not set(creators) <= logged <= set(creators) | pch_files
                 or len({(v[0], v[1], v[4]) for v in rows}) != int(arm == "B")
                 or not all(Path(f).name.startswith("cmake_pch.") for f in pch_files)):
             raise ValueError("Did not find precisely the expected PCH creation action")
@@ -208,10 +207,11 @@ def main():
         for obj in expected:
             (b / obj).unlink()
         log = b / ".ninja_log"
-        offset = log.stat().st_size
+        previous = Counter(tuple(row) for row in log_rows(log))
         tag = f"{len(receipt['trials'])+1:03d}-{arm}"
         elapsed = invoke([nj, "-C", str(b), f"-j{a.jobs}", *info["targets"]], out / (tag+".log"), b)
-        rows = log_rows(log, offset)
+        # A larger run may cause Ninja to compact earlier rows while opening the log.
+        rows = (Counter(tuple(row) for row in log_rows(log)) - previous).elements()
         if (Counter(v[3].replace("\\", "/") for v in rows) != Counter(info["targets"] + info["logged_creator_outputs"])
                 or not all((b / obj).is_file() for obj in expected)):
             raise ValueError(f"{tag}: Ninja did not rebuild exactly the expected outputs")
