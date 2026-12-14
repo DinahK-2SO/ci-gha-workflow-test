@@ -13,6 +13,7 @@ import subprocess
 import time
 
 from real_group import archive_inputs, power_policy, static_archive
+from product_graph import canonical_object
 from run import argv, log_rows, machine, os_machine, sha
 
 
@@ -28,11 +29,24 @@ def graph(tree, source, target, treatment, flag):
         if cwd!=tree or args.count(flag)!=int(member and treatment):
             raise ValueError("Unexpected SDK definition or working directory: "+obj)
         def norm(v):
-            return re.sub(re.escape(tree.as_posix())+r'(?=/|$|[";])',"<build>",v.replace("\\","/"),flags=re.I)
-        key=(norm(f.as_posix()),obj)
+            v=v.replace("\\","/")
+            for path,tag in ((tree,"<build>"),(source,"<source>")):
+                v=re.sub(re.escape(path.as_posix())+r'(?=/|$|[";])',tag,v,flags=re.I)
+            return v
+        canonical=canonical_object(obj,f,source)
+        key=(norm(f.as_posix()),canonical)
         if key in rows:
             raise ValueError("Duplicate original compiler action")
-        rows[key]=[norm(v) for v in args if v!=flag]
+        clean=[]
+        for v in args:
+            if v==flag: continue
+            if canonical!=obj and v[:3].lower() in ("/fo","-fo"):
+                dest=Path(v[3:])
+                if (cwd/dest).resolve()!=tree/obj: raise ValueError("Compiler output differs from database: "+v)
+                clean.append(v[:3]+("<build>/" if dest.is_absolute() else "")+canonical)
+            else:
+                clean.append(norm(v))
+        rows[key]=clean
         if member:
             rel=f.relative_to(source).as_posix()
             if rel in members or f.suffix.lower() not in (".c",".cc",".cxx",".cpp") or f.name.startswith("cmake_pch."):
@@ -69,15 +83,17 @@ def main():
     for k in ("source","stock-build","definitions","output"):
         p.add_argument("--"+k,type=Path,required=True)
     p.add_argument("--target",choices=("libtiff","libpng"),required=True)
+    p.add_argument("--product-source",type=Path,help="clean direct child changing just this bundled target's CMakeLists.txt")
     p.add_argument("--cmake",default="cmake")
     p.add_argument("--jobs",type=int,default=4)
     p.add_argument("--check-only",action="store_true")
     a=p.parse_args()
     root,stock,defs=(v.resolve(strict=True) for v in (a.source,a.stock_build,a.definitions))
     out=a.output.resolve()
+    child=a.product_source.resolve(strict=True) if a.product_source else None
     package=Path(__file__).resolve().parent
     if (os.name!="nt" or not 1<=a.jobs<=8 or any(os.getenv(v) for v in ("CL","_CL_","CFLAGS","CXXFLAGS","LINK","_LINK_"))
-            or any(v==out or v in out.parents for v in (root,stock,package))):
+            or any(v==out or v in out.parents for v in (root,stock,package,child) if v)):
         p.error("Use a Windows developer shell without ambient flags and a new private output root.")
     git=lambda *c:subprocess.check_output(["git","--no-optional-locks","-C",str(root),*c],text=True).strip()
     pin=git("rev-parse","HEAD")
@@ -85,6 +101,14 @@ def main():
             "libpng":("3rdparty/libpng","d32fdf070305bd93b0c9221afbfba79a77297f81")}[a.target]
     if git("status","--porcelain") or git("rev-parse","HEAD:"+vendor[0])!=vendor[1]:
         raise ValueError("Expected the clean pinned bundled vendor subtree")
+    def product_pin():
+        gc=lambda *v:subprocess.check_output(["git","--no-optional-locks","-C",str(child),*v],text=True).strip()
+        candidate=gc("rev-parse","HEAD")
+        if (gc("status","--porcelain") or gc("rev-list","--parents","-n","1",candidate).split()!=[candidate,pin] or
+                gc("diff","--name-only",pin,candidate).splitlines()!=[vendor[0]+"/CMakeLists.txt"]):
+            raise ValueError("Expected an unmodified direct target-build-file-only product child")
+        return candidate
+    candidate=product_pin() if child else None
     opts=json.loads(defs.read_text(encoding="utf-8-sig"))
     values={}
     for v in opts:
@@ -109,7 +133,7 @@ def main():
         raise ValueError("No observed broad SDK consumer in this target")
     out.mkdir(parents=True,exist_ok=False)
     report={"scope":"complete static codec archive, not OpenCV default target or runtime",
-            "status":"incomplete","pin":pin,"target":a.target,"vendor_tree":vendor[1],"jobs":a.jobs,
+            "status":"incomplete","pin":pin,"product_pin":candidate,"target":a.target,"vendor_tree":vendor[1],"jobs":a.jobs,
             "original_actions":len(original),"native_machine":native,"source_sha256":{n:sha(root/n) for n in members},
             "definitions_sha256":sha(defs),"stock_sdk":frozen,"power":power_policy(),"arms":{},"trials":[],"pairs":[]}
     def save():
@@ -126,18 +150,19 @@ def main():
     if not cm: raise ValueError("CMake unavailable")
     for arm in "AB":
         tree=out/arm
+        current_root=child if child and arm=="B" else root
         query=tree/".cmake/api/v1/query"
         query.mkdir(parents=True)
         (query/"codemodel-v2").touch()
         chain="CMAKE_PROJECT_OpenCV_INCLUDE"
         flags=[v for v in opts if v.split("=",1)[0].split(":")[0]!="-DCMAKE_INSTALL_PREFIX"
-               and not (arm=="B" and v.split("=",1)[0].split(":")[0]=="-D"+chain)]
+               and not (arm=="B" and not child and v.split("=",1)[0].split(":")[0]=="-D"+chain)]
         flags.append("-DCMAKE_INSTALL_PREFIX:PATH="+str(tree/"install"))
-        if arm=="B":
+        if arm=="B" and not child:
             flags.extend(["-D"+chain+":FILEPATH="+str(package/"sdk_archive.cmake"),"-DSDK_ARCHIVE_TARGET="+a.target])
             if values.get(chain): flags.append("-DSDK_ARCHIVE_PRIOR_INCLUDE:FILEPATH="+values[chain])
-        run(arm+"-configure",[cm,"-S",str(root),"-B",str(tree),"-G","Ninja",*flags])
-        current,pop=graph(tree,root,a.target,arm=="B",flag)
+        run(arm+"-configure",[cm,"-S",str(current_root),"-B",str(tree),"-G","Ninja",*flags])
+        current,pop=graph(tree,current_root,a.target,arm=="B",flag)
         if current!=original or pop!=members: raise ValueError("Original source/target commands differ beyond the single SDK definition")
         lib=static_archive(tree,a.target)
         run(arm+"-prepare",[nj,"-C",str(tree),f"-j{a.jobs}",lib])
@@ -191,7 +216,8 @@ def main():
         noise=max(map(abs,gaps["AA"]))
         report["screen"]={"median_A_minus_B_AB_s":ab,"median_A_minus_B_BA_s":ba,
                           "max_abs_AA_s":noise,"cleared":min(ab,ba)>noise}
-    if git("status","--porcelain") or git("rev-parse","HEAD")!=pin: raise ValueError("Source changed during campaign")
+    if git("status","--porcelain") or git("rev-parse","HEAD")!=pin or (child and product_pin()!=candidate):
+        raise ValueError("Source changed during campaign")
     report["status"]="checked_without_timing" if a.check_only else "complete"
     save()
     print(f"{len(members)} original native members and actual archive checked; "+str(report.get("screen","untimed")))
