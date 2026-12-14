@@ -15,6 +15,28 @@ import subprocess
 import time
 
 from run import argv, check_vendor_diagnostic, log_rows, machine, os_machine, sha, without_prefix
+from product_graph import canonical_object
+
+
+def product_intake(source, candidate, evidence, manifest, compiler, sources):
+    def git(tree, *args):
+        return subprocess.check_output(["git","--no-optional-locks","-C",str(tree),*args],text=True).strip()
+    parent = git(source,"rev-parse","HEAD")
+    pin = git(candidate,"rev-parse","HEAD")
+    paths = git(candidate,"diff","--name-only",parent,pin).splitlines()
+    if (git(candidate,"rev-list","--parents","-n","1",pin).split() != [pin,parent] or
+            git(candidate,"status","--porcelain") or not paths or any(
+                Path(p).name != "CMakeLists.txt" and not p.endswith(".cmake") for p in paths)):
+        raise ValueError("Expected a clean, direct build-files-only product child of the source")
+    order = json.loads(evidence.read_text(encoding="utf-8-sig"))
+    if (order["status"]!="complete" or not order["strict_transfer_candidate"] or order["pin"]!=parent or
+            order["manifest_sha256"]!=sha(manifest) or order["compiler_sha256"]!=sha(compiler) or
+            order["header_sha256"]!=sha(candidate/"3rdparty/harfbuzz/src/hb.hh") or
+            set(order["files"])!=set(sources) or not all(
+                row["stable_AA"] and all(row[m]["same_text"] and row[m]["same_diagnostics"] for m in ("direct","wrapper"))
+                for row in order["files"].values())):
+        raise ValueError("The exact source population lacks stable direct-header and wrapper equivalence")
+    return pin
 
 
 def static_archive(tree, target):
@@ -69,6 +91,8 @@ def main():
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--blocks", type=int, default=3)
     p.add_argument("--target", choices=("opencv_world", "libharfbuzz"), default="opencv_world")
+    p.add_argument("--product-source", type=Path, help="clean bundled-library product child; no experimental hook is injected")
+    p.add_argument("--order-evidence", type=Path, help="complete all-source prefix_order.py result for that product boundary")
     p.add_argument("--check-only", action="store_true", help="verify real objects and native action membership without measuring pairs")
     a = p.parse_args()
     cm = shutil.which(a.cmake)
@@ -77,7 +101,10 @@ def main():
     if any(os.getenv(v) for v in ("CL", "_CL_", "LINK", "_LINK_", "CFLAGS", "CXXFLAGS")):
         p.error("Remove ambient compiler/linker flags.")
     src, package, out = a.source.resolve(strict=True), Path(__file__).resolve().parent, a.output.resolve()
-    if any(d == out or d in out.parents for d in (src, package)):
+    product = a.product_source.resolve(strict=True) if a.product_source else None
+    if bool(product) != bool(a.order_evidence) or (product and a.target != "libharfbuzz"):
+        p.error("A real vendor product requires both --product-source and --order-evidence.")
+    if any(d == out or d in out.parents for d in (src, package, product) if d):
         p.error("Use a new private build/output root outside both source trees.")
     m = json.loads(a.manifest.read_text(encoding="utf-8-sig"))
     git = lambda *s: subprocess.check_output(["git", "--no-optional-locks", "-C", str(src), *s], text=True).strip()
@@ -116,6 +143,9 @@ def main():
     if (cc.name.lower() != "clang-cl.exe" or machine(cc) != native or opts["CMAKE_BUILD_TYPE"] != "Release"
             or opts["CMAKE_EXPORT_COMPILE_COMMANDS"].upper() not in ("ON", "1", "TRUE")):
         raise ValueError("Expected the native release clang-cl compile database")
+    if product:
+        product_pin = product_intake(src,product,a.order_evidence,a.manifest,cc,names)
+        selected_names = list(names)
     out.mkdir(parents=True, exist_ok=False)
     print(f"Output: {out}", flush=True)
     listing = out / "sources.txt"
@@ -131,6 +161,9 @@ def main():
               "arms": {}, "trials": [], "pairs": []}
     if vendor:
         report["power_policy"] = power_policy()
+    if product:
+        report.update(product_pin=product_pin,order_evidence_sha256=sha(a.order_evidence))
+        report["package_sha256"]["product_graph.py"] = sha(package/"product_graph.py")
 
     def save():
         (out / "result.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
@@ -148,18 +181,19 @@ def main():
             raise RuntimeError(f"Exit {code} at {phase}; see {log}")
         return elapsed
 
-    def norm(s, b):
+    def norm(s, b, root):
         v = s.replace("\\", "/")
-        for path, tag in ((src, "<source>"), (b, "<build>")):
-            v = re.sub(re.escape(path.as_posix()), tag, v, flags=re.I)
+        for path, tag in ((root, "<source>"), (b, "<build>")):
+            v = re.sub(re.escape(path.as_posix())+r'(?=/|$|[";])', tag, v, flags=re.I)
         return v
 
     signature = None
     databases = {}
     diagnostic_entries = {}
-    by_path = {v: k for k, v in names.items()}
     for arm in "AB":
         b = out / arm
+        root = product if arm == "B" and product else src
+        by_path = {root/k: k for k in names}
         flags = list(definitions)
         if "CMAKE_INSTALL_PREFIX" in opts:
             flags = [v for v in flags if not re.match(r"-DCMAKE_INSTALL_PREFIX(?::\w+)?=", v)]
@@ -168,14 +202,14 @@ def main():
             query = b / ".cmake/api/v1/query"
             query.mkdir(parents=True, exist_ok=False)
             (query / "codemodel-v2").touch()
-        if arm == "B":
+        if arm == "B" and not product:
             chain = "CMAKE_PROJECT_OpenCV_INCLUDE"
             flags = [v for v in flags if not re.match(r"-D" + chain + r"(?::\w+)?=", v)]
             if opts.get(chain):
                 flags.append("-DCOHORT_PRIOR_INCLUDE:FILEPATH=" + opts[chain])
             flags += ["-D" + chain + ":FILEPATH=" + str(package / "world_cohort.cmake"),
                       "-DCOHORT_SOURCE_LIST:FILEPATH=" + str(listing), "-DCOHORT_TARGET=" + a.target]
-        invoke(arm+"-configure", [cm, "-S", str(src), "-B", str(b), "-G", "Ninja", *flags], out)
+        invoke(arm+"-configure", [cm, "-S", str(root), "-B", str(b), "-G", "Ninja", *flags], out)
         table, targets, creator, uses, headers = {}, {}, [], set(), set()
         creator_header = None
         db = b / "compile_commands.json"
@@ -189,7 +223,7 @@ def main():
                 pch, = [v[3:] for v in args if v[:3].lower() in ("/fp", "-fp") and v[3:].lower().endswith(".pch")]
                 header, = [v[3:] for v in args if v[:3].lower() in ("/yc","-yc")]
                 creator_header = (cwd/header).resolve(strict=True)
-                expected_prefix = src/"3rdparty/harfbuzz/src/hb.hh" if vendor else package/"stl.hpp"
+                expected_prefix = root/"3rdparty/harfbuzz/src/hb.hh" if vendor else package/"stl.hpp"
                 if (arm != "B" or creator_header.name!="cmake_pch.hxx" or
                         expected_prefix.as_posix().casefold() not in creator_header.read_text(
                             encoding="utf-8-sig").replace("\\","/").casefold()):
@@ -202,8 +236,17 @@ def main():
                 raise ValueError("Unaccounted static-target input: " + str(file))
             if bool(extra) != (measured and by_path[file] in selected_names and arm == "B"):
                 raise ValueError(f"{arm}: wrong prefix scope at {file}")
-            key = norm(str(file), b), rel
-            clean = [norm(v, b) for v in flags_only]
+            canonical = canonical_object(rel,file,root)
+            key = norm(str(file), b, root), canonical
+            clean = []
+            for v in flags_only:
+                if canonical != rel and v[:3].lower() in ("/fo","-fo"):
+                    dest = Path(v[3:])
+                    if (cwd/dest).resolve()!=obj:
+                        raise ValueError("Object flag disagrees with compile database: "+v)
+                    clean.append(v[:3]+("<build>/" if dest.is_absolute() else "")+canonical)
+                else:
+                    clean.append(norm(v,b,root))
             if key in table:
                 raise ValueError(f"Duplicate configured entry: {key}")
             table[key] = clean
@@ -214,7 +257,7 @@ def main():
                 if name in targets or obj.suffix.lower() != ".obj" or cwd.resolve() != b:
                     raise ValueError(f"Ambiguous source command: {name}")
                 targets[name] = rel
-                infile = norm(str(file), b).casefold()
+                infile = norm(str(file), b, root).casefold()
                 if sum(v.casefold() == infile for v in clean) != 1:
                     raise ValueError(f"Missing/ambiguous compiler input: {name}")
                 sig = [v for v in clean if v.casefold() != infile and not v.startswith(("/Fo", "-Fo", "/Fd", "-Fd"))]
@@ -309,9 +352,13 @@ def main():
 
     for arm in "AB":
         trial(arm, "warmup")
+    def verify_pins():
+        if git("status", "--porcelain") or git("rev-parse","HEAD") != m["pin"]:
+            raise ValueError("The stock source worktree changed during the campaign")
+        if product and product_intake(src,product,a.order_evidence,a.manifest,cc,names) != product_pin:
+            raise ValueError("The candidate source or order evidence changed during the campaign")
     if a.check_only:
-        if git("status", "--porcelain") or git("rev-parse", "HEAD") != m["pin"]:
-            raise ValueError("The source worktree changed during the graph checks")
+        verify_pins()
         report["status"] = "checked_without_timing"
         save()
         print("Both paid graphs and native outputs checked; no timing decision.")
@@ -328,8 +375,7 @@ def main():
     noise = max(map(abs, gaps["AA"]))
     report["screen"] = {"median_A_minus_B_AB_s": ab, "median_A_minus_B_BA_s": ba,
                         "max_abs_AA_s": noise, "cleared": min(ab, ba) > noise}
-    if git("status", "--porcelain") or git("rev-parse", "HEAD") != m["pin"]:
-        raise ValueError("The source worktree changed during measurement")
+    verify_pins()
     report["status"] = "complete"
     save()
     print(report["screen"])
