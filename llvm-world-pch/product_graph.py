@@ -10,6 +10,17 @@ import re
 from run import argv, sha, without_prefix
 
 
+def canonical_object(rel, source, root):
+    # External CMake target directories can encode the complete source filename under <target>.dir.
+    drive = source.drive
+    if re.fullmatch(r"[A-Za-z]:", drive) and root in source.parents:
+        suffix = "/" + drive[0] + "_" + source.as_posix()[2:] + ".obj"
+        target = rel[:-len(suffix)]
+        if rel.casefold().endswith(suffix.casefold()) and re.search(r"(?:^|/)CMakeFiles/[^/]+\.dir$", target):
+            return target + "/<absolute-source>/" + source.relative_to(root).as_posix() + ".obj"
+    return rel
+
+
 def graph(build):
     cache = dict(re.findall(r"^([A-Za-z0-9_]+):[^=\n]+=(.*)$", (build / "CMakeCache.txt").read_text(
         encoding="utf-8-sig"), flags=re.M))
@@ -27,12 +38,16 @@ def graph(build):
                  and Path(v[3:]).name.startswith("cmake_pch.")]
         return (build / path).resolve().relative_to(build).as_posix()
     commands, families, consumers, creators = {}, defaultdict(set), {}, []
+    encoded = {}
     db = build / "compile_commands.json"
     for entry in json.loads(db.read_text(encoding="utf-8-sig")):
         cwd = Path(entry["directory"]).resolve()
         srcfile = (cwd / entry["file"]).resolve()
         obj = (cwd / entry["output"]).resolve().relative_to(build).as_posix()
-        key = norm(srcfile.as_posix()), obj
+        canonical = canonical_object(obj, srcfile, src)
+        if canonical != obj:
+            encoded[obj] = canonical
+        key = norm(srcfile.as_posix()), canonical
         args = argv(entry)
         world = "/CMakeFiles/opencv_world.dir/" in "/" + obj
         if world and srcfile.name == "cmake_pch.cxx":
@@ -46,7 +61,15 @@ def graph(build):
         stripped, extra = without_prefix(args) if world else (args, [])
         if key in commands:
             raise ValueError(f"Duplicate command: {key}")
-        clean = [norm(v) for v in stripped]
+        clean = []
+        for v in stripped:
+            if canonical != obj and v[:3].lower() in ("/fo", "-fo"):
+                dest = Path(v[3:])
+                if (cwd / dest).resolve() != build / obj:
+                    raise ValueError(f"Object flag disagrees with compile database: {v}")
+                clean.append(v[:3] + ("<build>/" if dest.is_absolute() else "") + canonical)
+            else:
+                clean.append(norm(v))
         commands[key] = (norm(cwd.as_posix()), clean)
         if extra:
             header = pch_path(extra, "yu")
@@ -64,7 +87,7 @@ def graph(build):
         raise ValueError("No unique ordinary world C++ command family")
     return commands, max(families.values(), key=len), consumers, creators, {
         "compiler_sha256": sha(compiler), "compile_database_sha256": sha(db),
-        "world_cpp": sum(sizes), "flag_families": len(sizes)}
+        "world_cpp": sum(sizes), "flag_families": len(sizes), "encoded_object_keys": encoded}
 
 
 def main():
@@ -89,9 +112,11 @@ def main():
         if not (b / bg[0][0]).is_file() or "stl_pch.hpp" not in (b / bg[0][0]).read_text(encoding="utf-8-sig"):
             raise ValueError("The actual forced prefix does not include the expected private header")
     stable = hashlib.sha256(json.dumps(sorted(aa.items()), separators=(",", ":")).encode()).hexdigest()
+    actual = {v: k for k, v in bm["encoded_object_keys"].items()}
     report = {"scope": "configured source/target commands, not measured speed or runtime quality", "A": am, "B": bm,
               "original_commands": len(aa), "normalized_commands_sha256": stable, "world_creator": bg,
-              "pch_consumers": sorted(bc), "ordinary_cpp": len(ordinary), "expect": args.expect}
+              "pch_consumers": sorted((src, actual.get(obj, obj)) for src, obj in bc),
+              "ordinary_cpp": len(ordinary), "expect": args.expect}
     with args.output.open("x", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
         f.write("\n")
