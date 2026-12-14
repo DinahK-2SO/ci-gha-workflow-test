@@ -82,15 +82,18 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     for k in ("source","stock-build","definitions","output"):
         p.add_argument("--"+k,type=Path,required=True)
-    p.add_argument("--target",choices=("libtiff","libpng"),required=True)
+    p.add_argument("--target",choices=("libtiff","libpng","libopenjp2"),required=True)
     p.add_argument("--product-source",type=Path,help="clean direct child changing just this bundled target's CMakeLists.txt")
     p.add_argument("--cmake",default="cmake")
     p.add_argument("--jobs",type=int,default=4)
-    p.add_argument("--check-only",action="store_true")
+    controls=p.add_mutually_exclusive_group()
+    controls.add_argument("--check-only",action="store_true")
+    controls.add_argument("--intake-only",action="store_true",help="freeze the complete built stock population without creating or timing another build")
     a=p.parse_args()
     root,stock,defs=(v.resolve(strict=True) for v in (a.source,a.stock_build,a.definitions))
     out=a.output.resolve()
     child=a.product_source.resolve(strict=True) if a.product_source else None
+    if child and a.intake_only: p.error("Stock intake does not qualify a product child")
     package=Path(__file__).resolve().parent
     if (os.name!="nt" or not 1<=a.jobs<=8 or any(os.getenv(v) for v in ("CL","_CL_","CFLAGS","CXXFLAGS","LINK","_LINK_"))
             or any(v==out or v in out.parents for v in (root,stock,package,child) if v)):
@@ -98,14 +101,16 @@ def main():
     git=lambda *c:subprocess.check_output(["git","--no-optional-locks","-C",str(root),*c],text=True).strip()
     pin=git("rev-parse","HEAD")
     vendor={"libtiff":("3rdparty/libtiff","a18530457e454ea079a257903f6fbd706000e012"),
-            "libpng":("3rdparty/libpng","d32fdf070305bd93b0c9221afbfba79a77297f81")}[a.target]
+            "libpng":("3rdparty/libpng","d32fdf070305bd93b0c9221afbfba79a77297f81"),
+            "libopenjp2":("3rdparty/openjpeg","90276bacc30f0ac8a0fbe436aa15c2a236124e89")}[a.target]
+    target_script=vendor[0]+("/openjp2/CMakeLists.txt" if a.target=="libopenjp2" else "/CMakeLists.txt")
     if git("status","--porcelain") or git("rev-parse","HEAD:"+vendor[0])!=vendor[1]:
         raise ValueError("Expected the clean pinned bundled vendor subtree")
     def product_pin():
         gc=lambda *v:subprocess.check_output(["git","--no-optional-locks","-C",str(child),*v],text=True).strip()
         candidate=gc("rev-parse","HEAD")
         if (gc("status","--porcelain") or gc("rev-list","--parents","-n","1",candidate).split()!=[candidate,pin] or
-                gc("diff","--name-only",pin,candidate).splitlines()!=[vendor[0]+"/CMakeLists.txt"]):
+                gc("diff","--name-only",pin,candidate).splitlines()!=[target_script]):
             raise ValueError("Expected an unmodified direct target-build-file-only product child")
         return candidate
     candidate=product_pin() if child else None
@@ -135,9 +140,18 @@ def main():
     report={"scope":"complete static codec archive, not OpenCV default target or runtime",
             "status":"incomplete","pin":pin,"product_pin":candidate,"target":a.target,"vendor_tree":vendor[1],"jobs":a.jobs,
             "original_actions":len(original),"native_machine":native,"source_sha256":{n:sha(root/n) for n in members},
-            "definitions_sha256":sha(defs),"stock_sdk":frozen,"power":power_policy(),"arms":{},"trials":[],"pairs":[]}
+            "definitions_sha256":sha(defs),"stock_sdk":frozen,"stock_members":members,
+            "power":power_policy(),"arms":{},"trials":[],"pairs":[]}
     def save():
         (out/"result.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
+    if a.intake_only:
+        lib=static_archive(stock,a.target)
+        receipt=archive_inputs(Path(nj),stock,lib,members.values(),[],out/"stock-archive-inputs.log")
+        report.update(status="frozen_stock_inputs",scope="actual stock sources, dependencies and archive rule; no timing",
+                      stock_archive=lib,stock_archive_membership=receipt,stock_archive_sha256=sha(stock/lib))
+        save()
+        print(f"{len(members)} original archive members; {sum(set(v)=={'windows.h','winsock.h','ole2.h'} for v in frozen.values())} broad SDK consumers. No build or timing.")
+        return
     def run(label,cmd):
         report["stage"]=label
         save()
