@@ -19,3 +19,5 @@ python .\real_group.py --source $opencv --manifest $manifest --definitions $defi
 ```
 
 Only selected world C++ actions may gain the private PCH; every other original compile command must match. In newly created trees the tool prepares dependencies, then rebuilds all listed objects together with a fresh creator and PCH for B. It records exact Ninja actions, native object identities, clocks and AB/BA/AA decisions in `result.json`. This does not link a library, check end-user behavior or time a clean default target. Do those separately for a passing cohort.
+
+For a separate **target-wide product proposal**, use `python .\product_graph.py --a $stockBuild --b $candidateBuild --expect on --output $newJson` on two configured Ninja trees made with the same clang-cl. The audit verifies the intended ordinary C++ world population against the single largest stock flag family. All other original commands must match, and each eligible consumer must use the same generated creator and private header. Use `--expect off` for an explicit opt-out. The audit is read-only except for its new JSON output; it does not compile, clean, time or validate a DLL.
