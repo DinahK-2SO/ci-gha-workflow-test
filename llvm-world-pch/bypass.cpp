@@ -1,4 +1,4 @@
-#ifdef FIXTURE_WORLD_STL_PCH
+#if defined(FIXTURE_WORLD_STL_PCH) || defined(HB_HH)
 #error This C++ source explicitly opts out of the PCH.
 #endif
 

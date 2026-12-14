@@ -1,4 +1,4 @@
-#ifdef FIXTURE_WORLD_STL_PCH
+#if defined(FIXTURE_WORLD_STL_PCH) || defined(HB_HH)
 #error A private library PCH must not reach a separate client.
 #endif
 #include <cstdio>
@@ -20,8 +20,12 @@ int main()
     const int sample = count < 16 ? 16 : count + 1;
     for (int i = 0; i < count; ++i) {
         const int radius = i + 1;
+#ifdef CHECK_HB_WORKERS
+        if (workers[i](-sample) != -radius || workers[i](0) != 0 || workers[i](sample) != radius) {
+#else
         const int digits = radius < 10 ? 1 : radius < 100 ? 2 : 3;
         if (workers[i](-sample) != digits - radius || workers[i](0) != digits || workers[i](sample) != digits + radius) {
+#endif
             std::fprintf(stderr, "Worker %d failed its three reference values\n", radius);
             return 1;
         }

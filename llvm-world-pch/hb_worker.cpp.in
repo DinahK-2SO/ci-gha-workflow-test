@@ -1,0 +1,16 @@
+#include "hb.hh"
+
+#if !defined(HB_TINY) || !defined(HB_HAS_RASTER) || !defined(HB_NO_VAR_COMPOSITES) || defined(HB_NO_MT) || defined(HB_NO_VAR)
+#error The fixture must retain the bundled raster, thread and variation configuration.
+#endif
+
+int worker_@id@(int sample);
+
+int worker_@id@(int sample)
+{
+    const hb_feature_t feature{HB_TAG('p', 'c', 'h', ' '), @id@, 0, HB_FEATURE_GLOBAL_END};
+    const hb_direction_t dir = sample < 0 ? HB_DIRECTION_RTL : sample == 0 ? HB_DIRECTION_TTB : HB_DIRECTION_LTR;
+    if (HB_DIRECTION_IS_VERTICAL(dir)) return 0;
+    const int value = static_cast<int>(feature.value);
+    return HB_DIRECTION_IS_BACKWARD(dir) ? -value : value;
+}

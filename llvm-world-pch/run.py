@@ -86,6 +86,33 @@ def log_rows(log):
     return rows
 
 
+def check_vendor_diagnostic(entry, folder, arm):
+    source = (Path(entry["directory"]) / entry["file"]).resolve(strict=True)
+    probe = folder / (arm+"-prototype-control.cpp")
+    probe.write_text('#include "hb.hh"\nint check_proto_policy(int x) { return x; }\n', encoding="ascii")
+    cmd = []
+    replaced = 0
+    for v in argv(entry):
+        if v.replace("\\", "/").casefold() == source.as_posix().casefold():
+            v = str(probe)
+            replaced += 1
+        elif v.startswith(("/Fo", "-Fo")):
+            v = "/Fo"+str(probe.with_suffix(".obj"))
+        elif v.startswith(("/Fd", "-Fd")):
+            v = "/Fd"+str(probe.with_suffix(".pdb"))
+        cmd.append(v)
+    if replaced != 1:
+        raise ValueError("Missing or repeated source in the vendor diagnostic control")
+    log = folder / (arm+"-prototype-control.log")
+    with log.open("w", encoding="utf-8") as f:
+        proc = subprocess.run(cmd, cwd=entry["directory"], stdout=f, stderr=subprocess.STDOUT)
+    data = log.read_text(encoding="utf-8", errors="replace")
+    if (proc.returncode == 0 or probe.with_suffix(".obj").exists() or
+            not any("error:" in line and "check_proto_policy" in line and "-Wmissing-prototypes" in line
+                    for line in data.splitlines())):
+        raise ValueError(f"{arm}: the pinned header's prototype diagnostic was not retained; see {log}")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--compiler", default=os.environ.get("CXX") or "clang-cl")
@@ -93,10 +120,21 @@ def main():
     p.add_argument("--ninja", default="ninja")
     p.add_argument("--output", required=True, type=Path)
     p.add_argument("--jobs", type=int, default=4)
-    p.add_argument("--workers", type=int, default=8, help="consumer count selected before timing")
+    p.add_argument("--workers", type=int, help="consumer count selected before timing; default eight for the STL case")
+    p.add_argument("--harfbuzz", type=Path, help="separate bundled-header case using this clean pinned OpenCV checkout")
     p.add_argument("--blocks", type=int, default=3)
     p.add_argument("--check-only", action="store_true", help="functional and graph controls, no timings")
     a = p.parse_args()
+    vendor = None
+    if a.harfbuzz:
+        from harfbuzz_prefix import population
+        vendor = population(a.harfbuzz)
+        count = len(vendor["included"])
+        if a.workers is not None and a.workers != count:
+            p.error("Use the complete preselected first-hb.hh population, not a timing-selected count.")
+        a.workers = count
+    elif a.workers is None:
+        a.workers = 8
     cc, cm, nj = (shutil.which(v) for v in (a.compiler, a.cmake, a.ninja))
     if (os.name != "nt" or not all((cc, cm, nj)) or not 1 <= a.blocks <= 20 or not 1 <= a.jobs <= 8
             or not 1 <= a.workers <= 256):
@@ -110,7 +148,7 @@ def main():
     if not a.check_only and machine(Path(cc)) != native:
         p.error("Non-native compiler: use --check-only.")
     src, out = Path(__file__).resolve().parent, a.output.resolve()
-    if src == out or src in out.parents:
+    if src == out or src in out.parents or (a.harfbuzz and (out == a.harfbuzz.resolve() or a.harfbuzz.resolve() in out.parents)):
         p.error("Use a new output directory outside this package.")
     out.mkdir(parents=True, exist_ok=False)
     print(f"Output: {out}", flush=True)
@@ -129,7 +167,8 @@ def main():
     receipt = {"status": "incomplete", "native_os": native, "compiler_machine": machine(Path(cc)),
                "compiler": cc, "version": version, "jobs": a.jobs, "check_only": a.check_only,
                "source_sha256": {f.name: sha(f) for f in sorted(src.iterdir()) if f.is_file()},
-               "workers": a.workers, "clock": "wall time of one Ninja request for all workers, including PCH creation",
+               "workers": a.workers, "harfbuzz": vendor,
+               "clock": "wall time of one Ninja request for all workers, including PCH creation",
                "arms": {}, "trials": [], "pairs": []}
 
     def save():
@@ -143,6 +182,8 @@ def main():
                "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "-DCMAKE_C_COMPILER:FILEPATH=" + cc,
                "-DCMAKE_CXX_COMPILER:FILEPATH=" + cc, "-DCMAKE_MAKE_PROGRAM:FILEPATH=" + nj,
                "-DUSE_WORLD_PCH=" + ("ON" if arm == "B" else "OFF"), f"-DWORKER_COUNT={a.workers}"]
+        if vendor:
+            cmd.append("-DHB_SOURCE_DIR:PATH="+str(a.harfbuzz.resolve()/"3rdparty/harfbuzz/src"))
         invoke(cmd, out / f"{arm}-configure.log", out)
         invoke([nj, "-C", str(b), f"-j{a.jobs}", "world_check"], out / f"{arm}-build.log", out)
         exe = b / "world_check.exe"
@@ -179,6 +220,14 @@ def main():
                 targets.append(obj)
         if set(commands) != original or len(creators) != int(arm == "B"):
             raise ValueError("Wrong producer/consumer population")
+        if vendor and arm == "B":
+            wrapper = (b/"CMakeFiles/world_workers.dir/cmake_pch.hxx").read_text(encoding="utf-8-sig")
+            header = (a.harfbuzz.resolve()/"3rdparty/harfbuzz/src/hb.hh").as_posix()
+            if header.casefold() not in wrapper.replace("\\", "/").casefold() or "stl.hpp" in wrapper:
+                raise ValueError("Wrong private vendor PCH input")
+        if vendor:
+            probe_entry, = [e for e in db if Path(e["file"]).name == "worker_1.cpp"]
+            check_vendor_diagnostic(probe_entry, out, arm)
         rows = [v for v in log_rows(b / ".ninja_log") if Path(v[3]).name.startswith("cmake_pch.")]
         logged = {v[3].replace("\\", "/") for v in rows}
         if (len(pch_files) != int(arm == "B") or not set(creators) <= logged <= set(creators) | pch_files
