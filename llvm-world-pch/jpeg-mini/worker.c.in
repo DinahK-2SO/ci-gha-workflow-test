@@ -1,0 +1,14 @@
+@preamble@
+#include "jinclude.h"
+#include "jpeglib.h"
+
+#if BITS_IN_JSAMPLE != @bits@
+#error Wrong sample precision for this worker
+#endif
+
+unsigned worker_@bits@_@id@(unsigned x);
+unsigned worker_@bits@_@id@(unsigned x)
+{
+    J@bits@SAMPLE value = (J@bits@SAMPLE)((x * (@id@ + 1u) + 17u * @id@) & ((1u << @bits@) - 1u));
+    return (unsigned)value;
+}
