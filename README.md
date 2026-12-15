@@ -9,6 +9,7 @@ test you want; none needs the other folders or the repository root.
 | Time a single OpenCV `.cpp` with native x64 MSVC | [`opencv-build`](opencv-build/README.md#time-a-single-source-file-on-windows-x64) | `.\Run-Comparison.ps1 -ProfilePath profile-ippe.json -SingleFileRepo C:\ado\opencv-fork` |
 | Compile and time the standalone DLS fill | [`dls-repro`](dls-repro/README.md) | `.\Run-DlsComparison.ps1` |
 | Compare a private standard-library PCH with Windows clang-cl | [`llvm-world-pch`](llvm-world-pch/README.md) | `python .\run.py --output C:\results\new-world-pch-case` |
+| Verify all three public lossless JPEG sample precisions in an exact static archive | [`jpeg-precision-check`](jpeg-precision-check/README.md) | Configure with the matching archive and headers, then run one new output per precision |
 | Compare warmed DLS runtimes across Windows and WSL toolchains | [`dls-repro`](dls-repro/matrix/README.md) | `.\Run-RuntimeMatrix.ps1` |
 | Check descriptor outputs at two thread settings | [`descriptor-crosscheck`](descriptor-crosscheck/README.md) | Build with CMake, then `.\build\descriptor-crosscheck.exe 20 10` |
 | Observe native project-reference build order | [`msbuild-reference-order`](msbuild-reference-order/README.md) | `.\Run.ps1 -VSRoot <VS installation> -OutputDirectory <fresh path>` |
